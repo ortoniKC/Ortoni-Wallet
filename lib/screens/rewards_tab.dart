@@ -1,0 +1,656 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../models/credit_card_models.dart';
+import '../services/expense_storage_service.dart';
+import '../services/reward_calculator_service.dart';
+import '../widgets/expense_charts.dart';
+import '../widgets/fintech_ui.dart';
+
+class RewardsTab extends StatefulWidget {
+  const RewardsTab({
+    super.key,
+    required this.storageService,
+    this.calculator = const RewardCalculatorService(),
+    this.settingsVersion = 0,
+  });
+
+  final ExpenseStorageService storageService;
+  final RewardCalculatorService calculator;
+  final int settingsVersion;
+
+  @override
+  State<RewardsTab> createState() => _RewardsTabState();
+}
+
+class _RewardsTabState extends State<RewardsTab> {
+  final TextEditingController _amountController =
+      TextEditingController(text: '5000');
+
+  List<CreditCardRuleConfig> _cards = defaultCreditCards();
+  MerchantCategory _selectedCategory = MerchantCategory.flipkart;
+  PaymentMode _selectedPaymentMode = PaymentMode.online;
+  bool _hasCrossedIdfc20k = false;
+  bool _isBirthdaySpend = false;
+
+  static const List<int> _quickAmounts = [1500, 5000, 15000, 25000];
+  static const List<MerchantCategory> _quickMerchants = [
+    MerchantCategory.flipkart,
+    MerchantCategory.amazon,
+    MerchantCategory.myntra,
+    MerchantCategory.diningAndGroceries,
+    MerchantCategory.utilities,
+    MerchantCategory.generalOnline,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCards();
+  }
+
+  @override
+  void didUpdateWidget(covariant RewardsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settingsVersion != widget.settingsVersion) {
+      _loadCards();
+    }
+  }
+
+  Future<void> _loadCards() async {
+    final loaded = await widget.storageService.loadCreditCards();
+    if (!mounted) return;
+    setState(() => _cards = loaded);
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  double get _spendAmount => double.tryParse(_amountController.text) ?? 0.0;
+
+  Future<void> _openMerchantPicker() async {
+    HapticFeedback.lightImpact();
+    final picked = await showModalBottomSheet<MerchantCategory>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _MerchantPickerSheet(selected: _selectedCategory),
+    );
+    if (picked != null) {
+      setState(() => _selectedCategory = picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final recommendation = widget.calculator.evaluate(
+      amount: _spendAmount,
+      category: _selectedCategory,
+      paymentMode: _selectedPaymentMode,
+      cards: _cards,
+      hasCrossedIdfc20kThreshold: _hasCrossedIdfc20k,
+      isBirthdaySpend: _isBirthdaySpend,
+    );
+
+    final showThresholdToggle =
+        _cards.any((c) => c.isEnabled && c.thresholdAmountInr != null);
+    final showBirthdayToggle =
+        _cards.any((c) => c.isEnabled && c.birthdayRate != null);
+
+    // Ensure selected category is visible in quick pills if it's not one of the 5 defaults.
+    final visibleMerchants = _quickMerchants.contains(_selectedCategory)
+        ? _quickMerchants
+        : [_selectedCategory, ..._quickMerchants.take(4)];
+
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        children: [
+          // Animated Hero Recommendation Pass
+          _buildRecommendationHero(recommendation, theme, colorScheme),
+
+          const SizedBox(height: 16),
+
+          // Spend & Merchant Input Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Spend Amount',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('reward_amount_input'),
+                    controller: _amountController,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(
+                        RegExp(r'^\d*\.?\d{0,2}'),
+                      ),
+                    ],
+                    decoration: const InputDecoration(
+                      prefixText: '₹ ',
+                      hintText: 'Enter spend amount',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _quickAmounts.map((amt) {
+                      final isSelected = _amountController.text == '$amt';
+                      return FintechPill(
+                        label: '₹$amt',
+                        selected: isSelected,
+                        onTap: () {
+                          _amountController.text = '$amt';
+                          setState(() {});
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+
+                  // Quick-pick Merchant Category Pills + All Merchants Sheet
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Merchant Category',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      TextButton.icon(
+                        key: const Key('all_merchants_btn'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _openMerchantPicker,
+                        icon: const Icon(Icons.apps_rounded, size: 16),
+                        label: Text('All (${MerchantCategory.values.length})'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: visibleMerchants.map((category) {
+                      final selected = category == _selectedCategory;
+                      return FintechPill(
+                        key: Key('merchant_chip_${category.name}'),
+                        icon: category.icon,
+                        label: category.label.split(' (').first,
+                        selected: selected,
+                        onTap: () => setState(() => _selectedCategory = category),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+
+                  // Payment Mode
+                  Text(
+                    'Payment Mode',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: PaymentMode.values.map((mode) {
+                      final selected = mode == _selectedPaymentMode;
+                      return FintechPill(
+                        key: Key('payment_mode_${mode.name}'),
+                        icon: mode.icon,
+                        label: mode.label,
+                        selected: selected,
+                        onTap: () => setState(() => _selectedPaymentMode = mode),
+                      );
+                    }).toList(),
+                  ),
+
+                  if (showThresholdToggle || showBirthdayToggle) ...[
+                    const SizedBox(height: 14),
+                    Material(
+                      color: colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(14),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          if (showThresholdToggle)
+                            FintechToggleRow(
+                              title: 'IDFC Select: ₹20,000+ spent this cycle',
+                              subtitle:
+                                  'Unlocks 10X rewards on incremental spends',
+                              value: _hasCrossedIdfc20k,
+                              onChanged: (val) =>
+                                  setState(() => _hasCrossedIdfc20k = val),
+                            ),
+                          if (showThresholdToggle && showBirthdayToggle)
+                            Divider(
+                              height: 1,
+                              color: colorScheme.outlineVariant
+                                  .withValues(alpha: 0.35),
+                            ),
+                          if (showBirthdayToggle)
+                            FintechToggleRow(
+                              title: 'Birthday spend',
+                              subtitle:
+                                  'Earns accelerated birthday reward points',
+                              value: _isBirthdaySpend,
+                              onChanged: (val) =>
+                                  setState(() => _isBirthdaySpend = val),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          if (recommendation.estimates.isNotEmpty) ...[
+            const SizedBox(height: 14),
+
+            // Animated Reward Comparison Bar Chart
+            RewardComparisonBarChart(recommendation: recommendation),
+
+            const SizedBox(height: 18),
+
+            Text(
+              'Card Breakdown',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            for (final estimate in recommendation.estimates) ...[
+              _CardComparisonTile(
+                estimate: estimate,
+                isWinner:
+                    recommendation.recommendedCard?.id == estimate.card.id,
+              ),
+              const SizedBox(height: 10),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecommendationHero(
+    RewardRecommendation rec,
+    ThemeData theme,
+    ColorScheme colorScheme,
+  ) {
+    final hasWinner = rec.recommendedCard != null;
+    final winnerColor = rec.recommendedCard?.accentColor ?? colorScheme.outline;
+    final winnerEstimate =
+        rec.estimates.isNotEmpty ? rec.estimates.first : null;
+
+    return AnimatedContainer(
+      duration: AppTokens.medium,
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: hasWinner
+            ? LinearGradient(
+                colors: [
+                  winnerColor,
+                  Color.lerp(winnerColor, Colors.black, 0.22)!,
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
+        color: hasWinner ? null : colorScheme.surfaceContainerHighest,
+        boxShadow: hasWinner
+            ? [
+                BoxShadow(
+                  color: winnerColor.withValues(alpha: 0.28),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
+      ),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    hasWinner
+                        ? Icons.workspace_premium_rounded
+                        : Icons.info_outline_rounded,
+                    color:
+                        hasWinner ? Colors.white : colorScheme.onSurfaceVariant,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    hasWinner ? 'BEST CARD TO USE' : 'ADVISORY',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: hasWinner
+                          ? Colors.white.withValues(alpha: 0.88)
+                          : colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ],
+              ),
+              if (hasWinner && winnerEstimate != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: AnimatedCurrencyText(
+                    value: winnerEstimate.rewardValueInr,
+                    prefix: '+',
+                    suffix: ' reward',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          AnimatedSwitcher(
+            duration: AppTokens.fast,
+            child: Align(
+              key: ValueKey(rec.verdictTitle),
+              alignment: Alignment.centerLeft,
+              child: Text(
+                rec.verdictTitle,
+                key: const Key('verdict_title'),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: hasWinner ? Colors.white : colorScheme.onSurface,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            rec.verdictSubtitle,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: hasWinner
+                  ? Colors.white.withValues(alpha: 0.9)
+                  : colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MerchantPickerSheet extends StatefulWidget {
+  const _MerchantPickerSheet({required this.selected});
+
+  final MerchantCategory selected;
+
+  @override
+  State<_MerchantPickerSheet> createState() => _MerchantPickerSheetState();
+}
+
+class _MerchantPickerSheetState extends State<_MerchantPickerSheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final filtered = MerchantCategory.values
+        .where(
+          (m) => m.label.toLowerCase().contains(_query.trim().toLowerCase()),
+        )
+        .toList();
+
+    return FintechBottomSheetFrame(
+      title: 'Select Merchant Category',
+      subtitle: 'Search or pick any spend category',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: TextField(
+              key: const Key('merchant_search_input'),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search_rounded),
+                hintText: 'Search merchant (e.g. Fuel, Myntra, Insurance)',
+              ),
+              onChanged: (v) => setState(() => _query = v),
+            ),
+          ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              itemCount: filtered.length,
+              itemBuilder: (context, index) {
+                final category = filtered[index];
+                final isSelected = category == widget.selected;
+                return ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  selected: isSelected,
+                  selectedTileColor:
+                      colorScheme.primaryContainer.withValues(alpha: 0.45),
+                  leading: Icon(category.icon),
+                  title: Text(
+                    category.label,
+                    style: TextStyle(
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                  trailing: isSelected
+                      ? Icon(Icons.check_circle_rounded,
+                          color: colorScheme.primary)
+                      : null,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).pop(category);
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CardComparisonTile extends StatelessWidget {
+  const _CardComparisonTile({
+    required this.estimate,
+    required this.isWinner,
+  });
+
+  final CardRewardEstimate estimate;
+  final bool isWinner;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return AnimatedContainer(
+      duration: AppTokens.fast,
+      decoration: BoxDecoration(
+        color: theme.cardTheme.color,
+        borderRadius: BorderRadius.circular(AppTokens.cardRadius),
+        border: Border.all(
+          color: isWinner
+              ? estimate.card.accentColor
+              : colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: isWinner ? 1.8 : 1,
+        ),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 28,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      estimate.card.accentColor,
+                      estimate.card.accentColor.withValues(alpha: 0.75),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Icon(
+                  Icons.credit_card_rounded,
+                  size: 16,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            estimate.card.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        if (isWinner) ...[
+                          const SizedBox(width: 8),
+                          FintechPill(
+                            label: 'Best',
+                            compact: true,
+                            selected: true,
+                            accentColor: estimate.card.accentColor,
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      estimate.card.tagline,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  AnimatedCurrencyText(
+                    value: estimate.rewardValueInr,
+                    decimalDigits: 2,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                      color: estimate.isExcluded
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.primary,
+                    ),
+                  ),
+                  Text(
+                    '${estimate.effectiveRatePercent.toStringAsFixed(2)}% return',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color:
+                  colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              estimate.rewardSummary,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            estimate.reason,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (estimate.capNote != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              estimate.capNote!,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colorScheme.tertiary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

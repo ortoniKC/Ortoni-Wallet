@@ -1,0 +1,515 @@
+import 'package:flutter/material.dart';
+
+/// How a category or subcategory carries forward across months.
+enum RecurrenceRule {
+  monthly(id: 'monthly', label: 'Monthly (Carry forward)'),
+  alternateMonth(id: 'alternate_month', label: 'Alternate month'),
+  oneTime(id: 'one_time', label: 'One-time (No carry forward)');
+
+  const RecurrenceRule({
+    required this.id,
+    required this.label,
+  });
+
+  final String id;
+  final String label;
+
+  static RecurrenceRule fromId(String? id) {
+    return RecurrenceRule.values.firstWhere(
+      (r) => r.id == id,
+      orElse: () => RecurrenceRule.monthly,
+    );
+  }
+}
+
+/// Tree-shakeable icon registry for configurable expense categories.
+const Map<String, IconData> expenseIconRegistry = {
+  'emi': Icons.account_balance_rounded,
+  'prepayment': Icons.fast_forward_rounded,
+  'savings': Icons.savings_rounded,
+  'bills': Icons.receipt_long_rounded,
+  'living': Icons.shopping_basket_rounded,
+  'health': Icons.health_and_safety_rounded,
+  'others': Icons.category_rounded,
+  'shopping': Icons.shopping_bag_rounded,
+  'travel': Icons.flight_takeoff_rounded,
+  'education': Icons.school_rounded,
+  'entertainment': Icons.movie_rounded,
+  'subscriptions': Icons.subscriptions_rounded,
+};
+
+IconData resolveExpenseIcon(String iconKey) {
+  return expenseIconRegistry[iconKey] ?? Icons.category_rounded;
+}
+
+/// Curated color options for custom categories.
+const List<int> expenseColorPalette = [
+  0xFFF43F5E, // Rose
+  0xFF06B6D4, // Cyan
+  0xFF10B981, // Emerald
+  0xFFF59E0B, // Amber
+  0xFF3B82F6, // Blue
+  0xFF8B5CF6, // Violet
+  0xFF64748B, // Slate
+  0xFFEC4899, // Pink
+  0xFF14B8A6, // Teal
+];
+
+/// Configurable subcategory inside a [CategoryConfig].
+class SubcategoryConfig {
+  const SubcategoryConfig({
+    required this.id,
+    required this.label,
+    this.recurrence = RecurrenceRule.monthly,
+  });
+
+  final String id;
+  final String label;
+  final RecurrenceRule recurrence;
+
+  SubcategoryConfig copyWith({
+    String? id,
+    String? label,
+    RecurrenceRule? recurrence,
+  }) {
+    return SubcategoryConfig(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      recurrence: recurrence ?? this.recurrence,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'recurrence': recurrence.id,
+      };
+
+  factory SubcategoryConfig.fromJson(Map<String, dynamic> json) {
+    return SubcategoryConfig(
+      id: json['id'] as String? ?? 'sub',
+      label: json['label'] as String? ?? 'Subcategory',
+      recurrence: RecurrenceRule.fromId(json['recurrence'] as String?),
+    );
+  }
+}
+
+/// Configurable expense category in the user's personal template.
+class CategoryConfig {
+  const CategoryConfig({
+    required this.id,
+    required this.label,
+    required this.subtitle,
+    this.iconKey = 'others',
+    this.colorValue = 0xFF64748B,
+    this.recurrence = RecurrenceRule.monthly,
+    this.subcategories = const [],
+  });
+
+  final String id;
+  final String label;
+  final String subtitle;
+  final String iconKey;
+  final int colorValue;
+  final RecurrenceRule recurrence;
+  final List<SubcategoryConfig> subcategories;
+
+  IconData get icon => resolveExpenseIcon(iconKey);
+  Color get color => Color(colorValue);
+
+  CategoryConfig copyWith({
+    String? id,
+    String? label,
+    String? subtitle,
+    String? iconKey,
+    int? colorValue,
+    RecurrenceRule? recurrence,
+    List<SubcategoryConfig>? subcategories,
+  }) {
+    return CategoryConfig(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      subtitle: subtitle ?? this.subtitle,
+      iconKey: iconKey ?? this.iconKey,
+      colorValue: colorValue ?? this.colorValue,
+      recurrence: recurrence ?? this.recurrence,
+      subcategories: subcategories ?? this.subcategories,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'subtitle': subtitle,
+        'iconKey': iconKey,
+        'colorValue': colorValue,
+        'recurrence': recurrence.id,
+        if (subcategories.isNotEmpty)
+          'subcategories': subcategories.map((s) => s.toJson()).toList(),
+      };
+
+  factory CategoryConfig.fromJson(Map<String, dynamic> json) {
+    final rawSubs = (json['subcategories'] as List<dynamic>?) ?? [];
+    return CategoryConfig(
+      id: json['id'] as String? ?? 'others',
+      label: json['label'] as String? ?? 'Category',
+      subtitle: json['subtitle'] as String? ?? '',
+      iconKey: json['iconKey'] as String? ?? 'others',
+      colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF64748B,
+      recurrence: RecurrenceRule.fromId(json['recurrence'] as String?),
+      subcategories: rawSubs
+          .map((e) => SubcategoryConfig.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+/// Default starter template shipped for all users (and matching the personalized setup).
+List<CategoryConfig> defaultExpenseTemplate() => const [
+      CategoryConfig(
+        id: 'emi',
+        label: 'EMI',
+        subtitle: 'Loans, credit card EMIs & installments',
+        iconKey: 'emi',
+        colorValue: 0xFFF43F5E,
+        recurrence: RecurrenceRule.monthly,
+        subcategories: [
+          SubcategoryConfig(id: 'house_loan', label: 'House loan'),
+          SubcategoryConfig(id: 'gold_loan', label: 'Gold loan'),
+          SubcategoryConfig(id: 'cc_bill', label: 'CC bill'),
+        ],
+      ),
+      CategoryConfig(
+        id: 'prepayment',
+        label: 'Prepayment',
+        subtitle: 'One-time house or gold loan prepayments',
+        iconKey: 'prepayment',
+        colorValue: 0xFF06B6D4,
+        recurrence: RecurrenceRule.oneTime,
+        subcategories: [
+          SubcategoryConfig(
+            id: 'house',
+            label: 'House',
+            recurrence: RecurrenceRule.oneTime,
+          ),
+          SubcategoryConfig(
+            id: 'gold',
+            label: 'Gold',
+            recurrence: RecurrenceRule.oneTime,
+          ),
+        ],
+      ),
+      CategoryConfig(
+        id: 'savings',
+        label: 'Savings',
+        subtitle: 'SIPs, RD, emergency fund & investments',
+        iconKey: 'savings',
+        colorValue: 0xFF10B981,
+        recurrence: RecurrenceRule.monthly,
+        subcategories: [
+          SubcategoryConfig(id: 'mf', label: 'MF'),
+          SubcategoryConfig(id: 'elss', label: 'ELSS'),
+          SubcategoryConfig(id: 'nps', label: 'NPS'),
+          SubcategoryConfig(id: 'rd', label: 'RD'),
+          SubcategoryConfig(id: 'chit_fund', label: 'Chit fund'),
+          SubcategoryConfig(id: 'gold', label: 'Gold'),
+        ],
+      ),
+      CategoryConfig(
+        id: 'bills_utilities',
+        label: 'Bills & utilities',
+        subtitle: 'Electricity, water, internet, mobile & gas',
+        iconKey: 'bills',
+        colorValue: 0xFFF59E0B,
+        recurrence: RecurrenceRule.monthly,
+        subcategories: [
+          SubcategoryConfig(
+            id: 'house_maintenance',
+            label: 'House maintenance',
+            recurrence: RecurrenceRule.monthly,
+          ),
+          SubcategoryConfig(
+            id: 'eb_bill',
+            label: 'EB bill',
+            recurrence: RecurrenceRule.alternateMonth,
+          ),
+          SubcategoryConfig(
+            id: 'gas_bill',
+            label: 'Gas bill',
+            recurrence: RecurrenceRule.monthly,
+          ),
+          SubcategoryConfig(
+            id: 'fuel',
+            label: 'Fuel',
+            recurrence: RecurrenceRule.oneTime,
+          ),
+        ],
+      ),
+      CategoryConfig(
+        id: 'living_groceries',
+        label: 'Living & Groceries',
+        subtitle: 'Rent, groceries, food & daily essentials',
+        iconKey: 'living',
+        colorValue: 0xFF3B82F6,
+        recurrence: RecurrenceRule.monthly,
+        subcategories: [
+          SubcategoryConfig(
+            id: 'grocery',
+            label: 'Grocery',
+            recurrence: RecurrenceRule.monthly,
+          ),
+          SubcategoryConfig(
+            id: 'parents',
+            label: 'Parents',
+            recurrence: RecurrenceRule.monthly,
+          ),
+          SubcategoryConfig(
+            id: 'others',
+            label: 'Others',
+            recurrence: RecurrenceRule.oneTime,
+          ),
+        ],
+      ),
+      CategoryConfig(
+        id: 'health_insurance',
+        label: 'Health & Insurance',
+        subtitle: 'Medical, pharmacy & insurance premiums',
+        iconKey: 'health',
+        colorValue: 0xFF8B5CF6,
+        recurrence: RecurrenceRule.monthly,
+      ),
+      CategoryConfig(
+        id: 'others',
+        label: 'Others',
+        subtitle: 'Shopping, travel, leisure & miscellaneous',
+        iconKey: 'others',
+        colorValue: 0xFF64748B,
+        recurrence: RecurrenceRule.monthly,
+      ),
+    ];
+
+/// A single category row in a monthly expense checklist snapshot.
+class CategoryExpenseItem {
+  const CategoryExpenseItem({
+    required this.categoryId,
+    this.label = '',
+    this.subtitle = '',
+    this.iconKey = 'others',
+    this.colorValue = 0xFF64748B,
+    this.amount = 0,
+    this.isChecked = false,
+    this.subAmounts = const {},
+    this.subcategories = const [],
+  });
+
+  factory CategoryExpenseItem.fromConfig(
+    CategoryConfig config, {
+    double amount = 0,
+    bool isChecked = false,
+    Map<String, double> subAmounts = const {},
+  }) {
+    return CategoryExpenseItem(
+      categoryId: config.id,
+      label: config.label,
+      subtitle: config.subtitle,
+      iconKey: config.iconKey,
+      colorValue: config.colorValue,
+      amount: amount,
+      isChecked: isChecked,
+      subAmounts: subAmounts,
+      subcategories: config.subcategories,
+    );
+  }
+
+  final String categoryId;
+  final String label;
+  final String subtitle;
+  final String iconKey;
+  final int colorValue;
+  final double amount;
+  final bool isChecked;
+  final Map<String, double> subAmounts;
+  final List<SubcategoryConfig> subcategories;
+
+  IconData get icon => resolveExpenseIcon(iconKey);
+  Color get color => Color(colorValue);
+
+  CategoryExpenseItem copyWith({
+    String? categoryId,
+    String? label,
+    String? subtitle,
+    String? iconKey,
+    int? colorValue,
+    double? amount,
+    bool? isChecked,
+    Map<String, double>? subAmounts,
+    List<SubcategoryConfig>? subcategories,
+  }) {
+    return CategoryExpenseItem(
+      categoryId: categoryId ?? this.categoryId,
+      label: label ?? this.label,
+      subtitle: subtitle ?? this.subtitle,
+      iconKey: iconKey ?? this.iconKey,
+      colorValue: colorValue ?? this.colorValue,
+      amount: amount ?? this.amount,
+      isChecked: isChecked ?? this.isChecked,
+      subAmounts: subAmounts ?? this.subAmounts,
+      subcategories: subcategories ?? this.subcategories,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'categoryId': categoryId,
+        'label': label,
+        'subtitle': subtitle,
+        'iconKey': iconKey,
+        'colorValue': colorValue,
+        'amount': amount,
+        'isChecked': isChecked,
+        if (subAmounts.isNotEmpty) 'subAmounts': subAmounts,
+        if (subcategories.isNotEmpty)
+          'subcategories': subcategories.map((s) => s.toJson()).toList(),
+      };
+
+  factory CategoryExpenseItem.fromJson(Map<String, dynamic> json) {
+    final id = json['categoryId'] as String? ?? 'others';
+    final fallback = defaultExpenseTemplate().firstWhere(
+      (c) => c.id == id,
+      orElse: () => CategoryConfig(
+        id: id,
+        label: json['label'] as String? ?? id,
+        subtitle: json['subtitle'] as String? ?? '',
+      ),
+    );
+
+    final rawSub = json['subAmounts'] as Map<String, dynamic>?;
+    final parsedSub = <String, double>{};
+    if (rawSub != null) {
+      for (final entry in rawSub.entries) {
+        final val = (entry.value as num?)?.toDouble() ?? 0.0;
+        if (val > 0) parsedSub[entry.key] = val;
+      }
+    }
+
+    final rawSubConfigs = json['subcategories'] as List<dynamic>?;
+    final parsedSubConfigs = rawSubConfigs != null
+        ? rawSubConfigs
+            .map((e) => SubcategoryConfig.fromJson(e as Map<String, dynamic>))
+            .toList()
+        : fallback.subcategories;
+
+    return CategoryExpenseItem(
+      categoryId: id,
+      label: (json['label'] as String?)?.isNotEmpty == true
+          ? json['label'] as String
+          : fallback.label,
+      subtitle: (json['subtitle'] as String?)?.isNotEmpty == true
+          ? json['subtitle'] as String
+          : fallback.subtitle,
+      iconKey: json['iconKey'] as String? ?? fallback.iconKey,
+      colorValue: (json['colorValue'] as num?)?.toInt() ?? fallback.colorValue,
+      amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+      isChecked: json['isChecked'] as bool? ?? false,
+      subAmounts: parsedSub,
+      subcategories: parsedSubConfigs,
+    );
+  }
+}
+
+/// Complete monthly salary & category checklist snapshot for a specific month/year.
+class MonthlyExpenseRecord {
+  MonthlyExpenseRecord({
+    required this.year,
+    required this.month,
+    this.salary = 0,
+    List<CategoryExpenseItem>? items,
+  }) : items = items ?? _defaultItems();
+
+  final int year;
+  final int month;
+  final double salary;
+  final List<CategoryExpenseItem> items;
+
+  static List<CategoryExpenseItem> _defaultItems() {
+    return defaultExpenseTemplate()
+        .map((c) => CategoryExpenseItem.fromConfig(c))
+        .toList();
+  }
+
+  /// Storage key formatted as `YYYY-MM`.
+  String get monthKey => '$year-${month.toString().padLeft(2, '0')}';
+
+  /// Total amount entered across all categories.
+  double get totalAllocated =>
+      items.fold(0.0, (sum, item) => sum + item.amount);
+
+  /// Total amount across checked categories.
+  double get totalChecked => items
+      .where((item) => item.isChecked)
+      .fold(0.0, (sum, item) => sum + item.amount);
+
+  /// Remaining salary after all allocated category expenses.
+  double get remainingBalance => salary - totalAllocated;
+
+  /// Count of checked items in the checklist.
+  int get checkedCount => items.where((item) => item.isChecked).length;
+
+  /// Ratio of allocated expenses to salary (clamped 0.0 to 1.0 for progress bar).
+  double get utilizationRatio {
+    if (salary <= 0) return totalAllocated > 0 ? 1.0 : 0.0;
+    return (totalAllocated / salary).clamp(0.0, 1.0);
+  }
+
+  MonthlyExpenseRecord copyWith({
+    int? year,
+    int? month,
+    double? salary,
+    List<CategoryExpenseItem>? items,
+  }) {
+    return MonthlyExpenseRecord(
+      year: year ?? this.year,
+      month: month ?? this.month,
+      salary: salary ?? this.salary,
+      items: items ?? this.items,
+    );
+  }
+
+  MonthlyExpenseRecord updateItem(CategoryExpenseItem updated) {
+    final nextItems = items.map((item) {
+      return item.categoryId == updated.categoryId ? updated : item;
+    }).toList();
+    return copyWith(items: nextItems);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'year': year,
+        'month': month,
+        'salary': salary,
+        'items': items.map((i) => i.toJson()).toList(),
+      };
+
+  factory MonthlyExpenseRecord.fromJson(
+    Map<String, dynamic> json, {
+    List<CategoryConfig>? templateFallback,
+  }) {
+    final rawItems = (json['items'] as List<dynamic>?) ?? [];
+    final parsedItems = rawItems
+        .map((raw) => CategoryExpenseItem.fromJson(raw as Map<String, dynamic>))
+        .toList();
+
+    // If a record has items, preserve its historical snapshot;
+    // if empty (corrupted/legacy), populate from templateFallback.
+    final normalizedItems = parsedItems.isNotEmpty
+        ? parsedItems
+        : (templateFallback ?? defaultExpenseTemplate())
+            .map((c) => CategoryExpenseItem.fromConfig(c))
+            .toList();
+
+    return MonthlyExpenseRecord(
+      year: (json['year'] as num).toInt(),
+      month: (json['month'] as num).toInt(),
+      salary: (json['salary'] as num?)?.toDouble() ?? 0.0,
+      items: normalizedItems,
+    );
+  }
+}

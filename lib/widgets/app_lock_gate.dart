@@ -1,0 +1,221 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../services/biometric_auth_service.dart';
+import 'fintech_ui.dart';
+
+/// Always-on biometric lock gate protecting [child].
+/// Locks on cold launch and when returning from background after [gracePeriod].
+class AppLockGate extends StatefulWidget {
+  const AppLockGate({
+    super.key,
+    required this.child,
+    required this.authService,
+    this.gracePeriod = const Duration(seconds: 30),
+    this.clock,
+  });
+
+  final Widget child;
+  final BiometricAuthService authService;
+  final Duration gracePeriod;
+  final DateTime Function()? clock;
+
+  @override
+  State<AppLockGate> createState() => _AppLockGateState();
+}
+
+class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
+  bool _isLocked = true;
+  bool _isAuthenticating = false;
+  bool _authFailed = false;
+  DateTime? _backgroundedAt;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _promptUnlock();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _backgroundedAt ??= _now();
+    } else if (state == AppLifecycleState.resumed) {
+      final bgAt = _backgroundedAt;
+      _backgroundedAt = null;
+      if (bgAt != null && _now().difference(bgAt) >= widget.gracePeriod) {
+        if (!_isLocked) {
+          setState(() {
+            _isLocked = true;
+            _authFailed = false;
+          });
+        }
+        _promptUnlock();
+      }
+    }
+  }
+
+  Future<void> _promptUnlock() async {
+    if (_isAuthenticating || !_isLocked) return;
+    setState(() {
+      _isAuthenticating = true;
+      _authFailed = false;
+    });
+
+    final ok = await widget.authService.authenticate();
+    if (!mounted) return;
+    setState(() {
+      _isAuthenticating = false;
+      _isLocked = !ok;
+      _authFailed = !ok;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: AppTokens.medium,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: _isLocked
+          ? _LockScreen(
+              key: const Key('app_lock_screen'),
+              isAuthenticating: _isAuthenticating,
+              authFailed: _authFailed,
+              onUnlockTap: () {
+                HapticFeedback.lightImpact();
+                _promptUnlock();
+              },
+            )
+          : KeyedSubtree(
+              key: const ValueKey('unlocked_app'),
+              child: widget.child,
+            ),
+    );
+  }
+}
+
+class _LockScreen extends StatelessWidget {
+  const _LockScreen({
+    super.key,
+    required this.isAuthenticating,
+    required this.authFailed,
+    required this.onUnlockTap,
+  });
+
+  final bool isAuthenticating;
+  final bool authFailed;
+  final VoidCallback onUnlockTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 92,
+                  height: 92,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: colorScheme.primary.withValues(alpha: 0.25),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.asset(
+                    'assets/icon/app_icon.png',
+                    key: const Key('lock_screen_app_icon'),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            colorScheme.primary,
+                            colorScheme.secondary,
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_wallet_rounded,
+                        size: 46,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  'Know Your Expense',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  authFailed
+                      ? 'Authentication cancelled or failed. Try again to unlock.'
+                      : 'Locked with fingerprint & device security.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: authFailed
+                        ? colorScheme.error
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const Key('unlock_biometric_btn'),
+                    onPressed: isAuthenticating ? null : onUnlockTap,
+                    icon: isAuthenticating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.fingerprint_rounded),
+                    label: Text(
+                      isAuthenticating
+                          ? 'Verifying...'
+                          : 'Unlock with Fingerprint',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
