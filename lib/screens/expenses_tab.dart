@@ -335,7 +335,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
         gradient: LinearGradient(
           colors: isOverBudget
               ? [const Color(0xFFBE123C), const Color(0xFF9F1239)]
-              : [const Color(0xFF0F766E), const Color(0xFF0D9488)],
+              : [const Color(0xFF0A2E2A), const Color(0xFF0E3B36)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -343,8 +343,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
           BoxShadow(
             color: (isOverBudget
                     ? const Color(0xFFBE123C)
-                    : const Color(0xFF0D9488))
-                .withValues(alpha: 0.25),
+                    : const Color(0xFF0E3B36))
+                .withValues(alpha: 0.28),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),

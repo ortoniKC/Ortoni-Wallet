@@ -1,29 +1,54 @@
 import 'package:flutter/material.dart';
 import '../widgets/fintech_ui.dart';
 
-/// Unified Clean Minimal Fintech Material 3 theme (Apple Wallet / Jupiter style).
-/// Defaults to the user's system theme setting ([ThemeMode.system]).
+/// Ortoni Wallet Material 3 theme aligned to the Money Plant Leaf + Navy logo:
+/// - Primary: Midnight Navy (#0F172A) in light mode, Mint Teal (#5EEAD4) in dark mode
+/// - Secondary: Warm Gold (#D99316 / #F5B942)
+/// - Surface / Ivory: Warm Ivory (#F4F1EA) in light mode, Midnight Slate (#090E1A) in dark mode
 class AppTheme {
   AppTheme._();
 
-  static const Color _seedColor = Color(0xFF0D9488);
-  static const Color _secondaryColor = Color(0xFF4F46E5);
+  static const Color logoNavy = Color(0xFF0E3B36);
+  static const Color logoMintTeal = Color(0xFF5EEAD4);
+  static const Color logoGold = Color(0xFFF5B942);
+  static const Color logoIvory = Color(0xFFF4F1EA);
 
   static ThemeData get lightTheme => _buildTheme(Brightness.light);
   static ThemeData get darkTheme => _buildTheme(Brightness.dark);
 
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: _seedColor,
-      secondary: _secondaryColor,
+    final baseScheme = ColorScheme.fromSeed(
+      seedColor: logoNavy,
+      secondary: logoGold,
       brightness: brightness,
     );
 
-    final scaffoldBg =
-        isDark ? const Color(0xFF090D14) : const Color(0xFFF3F5F8);
-    final cardBg = isDark ? const Color(0xFF121824) : Colors.white;
-    final inputBg = isDark ? const Color(0xFF1A2232) : const Color(0xFFF7F9FC);
+    final colorScheme = isDark
+        ? baseScheme.copyWith(
+            primary: logoMintTeal,
+            onPrimary: const Color(0xFF062420),
+            primaryContainer: const Color(0xFF1E293B),
+            onPrimaryContainer: const Color(0xFFCCFBF1),
+            secondary: logoGold,
+            onSecondary: const Color(0xFF2B1B00),
+            secondaryContainer: const Color(0xFF3F2D0A),
+            onSecondaryContainer: const Color(0xFFFDE68A),
+          )
+        : baseScheme.copyWith(
+            primary: logoNavy,
+            onPrimary: Colors.white,
+            primaryContainer: const Color(0xFFE2E8F0),
+            onPrimaryContainer: logoNavy,
+            secondary: const Color(0xFFD99316),
+            onSecondary: Colors.white,
+            secondaryContainer: const Color(0xFFFEF3C7),
+            onSecondaryContainer: const Color(0xFF451A03),
+          );
+
+    final scaffoldBg = isDark ? const Color(0xFF090E1A) : logoIvory;
+    final cardBg = isDark ? const Color(0xFF111827) : Colors.white;
+    final inputBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF9F7F2);
 
     return ThemeData(
       useMaterial3: true,
@@ -50,7 +75,7 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppTokens.cardRadius),
           side: BorderSide(
             color: colorScheme.outlineVariant.withValues(
-              alpha: isDark ? 0.25 : 0.4,
+              alpha: isDark ? 0.25 : 0.42,
             ),
           ),
         ),

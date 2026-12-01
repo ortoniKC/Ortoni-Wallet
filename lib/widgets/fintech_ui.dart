@@ -407,7 +407,7 @@ class FloatingPillNavBar extends StatelessWidget {
           height: 60,
           padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF161E2E) : Colors.white,
+            color: isDark ? const Color(0xFF111827) : Colors.white,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: colorScheme.outlineVariant.withValues(
@@ -457,7 +457,7 @@ class FloatingPillNavBar extends StatelessWidget {
                                   dest.icon,
                                   size: 19,
                                   color: isSelected
-                                      ? Colors.white
+                                      ? colorScheme.onPrimary
                                       : colorScheme.onSurfaceVariant,
                                 ),
                                 const SizedBox(width: 7),
@@ -465,7 +465,7 @@ class FloatingPillNavBar extends StatelessWidget {
                                   dest.label,
                                   style: theme.textTheme.labelLarge?.copyWith(
                                     color: isSelected
-                                        ? Colors.white
+                                        ? colorScheme.onPrimary
                                         : colorScheme.onSurfaceVariant,
                                     fontWeight: isSelected
                                         ? FontWeight.w700
