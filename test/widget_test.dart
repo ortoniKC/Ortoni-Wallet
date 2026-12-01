@@ -40,7 +40,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // App title and default month
-    expect(find.text('Know Your Expense'), findsOneWidget);
+    expect(find.text('Ortoni Wallet'), findsOneWidget);
     expect(find.text('November 2026'), findsOneWidget);
 
     // Exactly 2 navigation destinations

@@ -54,7 +54,7 @@ class _SaveOnExpenseAppState extends State<SaveOnExpenseApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Know Your Expense',
+      title: 'Ortoni Wallet',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,

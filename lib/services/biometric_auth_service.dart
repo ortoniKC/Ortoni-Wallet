@@ -26,7 +26,7 @@ class LocalBiometricAuthService implements BiometricAuthService {
 
       return await _localAuth.authenticate(
         localizedReason:
-            'Unlock Know Your Expense with fingerprint or device PIN',
+            'Unlock Ortoni Wallet with fingerprint or device PIN',
         options: const AuthenticationOptions(
           stickyAuth: true,
           biometricOnly: false,

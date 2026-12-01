@@ -63,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
       extendBody: true,
       appBar: AppBar(
         title: const Text(
-          'Know Your Expense',
+          'Ortoni Wallet',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         actions: [

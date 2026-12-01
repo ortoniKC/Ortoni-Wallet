@@ -1,8 +1,8 @@
-# Google Play Store Release Checklist — Know Your Expense (`com.letcode.in`)
+# Google Play Store Release Checklist — Ortoni Wallet (`com.letcode.in`)
 
 ## 1. Pre-Configured in This Repo
 - [x] **Application ID:** `com.letcode.in`
-- [x] **App Name:** `Know Your Expense`
+- [x] **App Name:** `Ortoni Wallet`
 - [x] **Release Signing:** `android/upload-keystore.jks` + `android/key.properties` (git-ignored)
 - [x] **Biometric Permission:** `USE_BIOMETRIC` + `FlutterFragmentActivity`
 - [x] **Launcher Icons & 512×512 Icon:** `assets/icon/app_icon.png`
@@ -24,7 +24,7 @@ Output file:
 
 ## 3. Google Play Console Setup Steps
 1. **Create App:**
-   - App name: `Know Your Expense`
+   - App name: `Ortoni Wallet`
    - Default language: `English (United States)` or `English (India)`
    - App or game: `App` | Free or paid: `Free`
 

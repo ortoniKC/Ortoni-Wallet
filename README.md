@@ -1,4 +1,4 @@
-# Know Your Expense (`com.letcode.in`)
+# Ortoni Wallet (`com.letcode.in`)
 
 A modern, offline-first Flutter app for tracking monthly expenses against your salary, managing recurring obligations with smart carry-forward rules, and picking the best credit card for every spend.
 

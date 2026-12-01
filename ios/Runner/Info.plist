@@ -7,9 +7,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Know Your Expense</string>
+	<string>Ortoni Wallet</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Unlock Know Your Expense using Face ID or Touch ID.</string>
+	<string>Unlock Ortoni Wallet using Face ID or Touch ID.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

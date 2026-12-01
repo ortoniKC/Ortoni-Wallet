@@ -34,7 +34,7 @@ void main() {
 
       expect(find.byKey(const Key('app_lock_screen')), findsOneWidget);
       expect(find.byKey(const Key('lock_screen_app_icon')), findsOneWidget);
-      expect(find.text('Know Your Expense'), findsOneWidget);
+      expect(find.text('Ortoni Wallet'), findsOneWidget);
       expect(find.text('Protected Content'), findsNothing);
       expect(auth.callCount, 1);
 
@@ -85,7 +85,7 @@ void main() {
       expect(auth.callCount, 2);
       expect(find.byKey(const Key('app_lock_screen')), findsOneWidget);
       expect(find.byKey(const Key('lock_screen_app_icon')), findsOneWidget);
-      expect(find.text('Know Your Expense'), findsOneWidget);
+      expect(find.text('Ortoni Wallet'), findsOneWidget);
       expect(find.text('Protected Content'), findsNothing);
     });
   });
