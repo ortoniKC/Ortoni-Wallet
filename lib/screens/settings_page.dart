@@ -8,6 +8,7 @@ import '../models/credit_card_models.dart';
 import '../models/expense_models.dart';
 import '../services/ai_card_prompt_service.dart';
 import '../services/expense_storage_service.dart';
+import '../utils/backup_file_helper.dart';
 import '../widgets/fintech_ui.dart';
 import 'about_page.dart';
 
@@ -22,12 +23,14 @@ class SettingsPage extends StatefulWidget {
     required this.themeMode,
     required this.onThemeModeChanged,
     required this.onChanged,
+    this.initialDate,
   });
 
   final ExpenseStorageService storageService;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final VoidCallback onChanged;
+  final DateTime? initialDate;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -61,6 +64,21 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _template = next);
     await widget.storageService.saveExpenseTemplate(next);
     widget.onChanged();
+    final refDate = widget.initialDate ?? DateTime.now();
+    final currentMonthSaved = await widget.storageService.hasSavedMonth(
+      refDate.year,
+      refDate.month,
+    );
+    if (!mounted || !currentMonthSaved) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Changes apply to new months. Current saved month remains unchanged.',
+          ),
+        ),
+      );
   }
 
   Future<void> _saveCards(List<CreditCardRuleConfig> next) async {
@@ -146,23 +164,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Personalize App'),
-        actions: [
-          IconButton(
-            key: const Key('export_backup_btn'),
-            tooltip: 'Export Backup',
-            onPressed: _loading ? null : _openExportSheet,
-            icon: const Icon(Icons.upload_file_rounded),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: IconButton(
-              key: const Key('import_backup_btn'),
-              tooltip: 'Import Backup',
-              onPressed: _loading ? null : _openImportSheet,
-              icon: const Icon(Icons.download_rounded),
-            ),
-          ),
-        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -322,7 +323,83 @@ class _SettingsPageState extends State<SettingsPage> {
 
                 const SizedBox(height: 28),
 
-                // Section 3 (Bottom): Appearance Theme Toggle
+                // Section 3: Backup & Restore
+                const _SectionHeader(
+                  title: 'Backup & Restore',
+                  subtitle:
+                      'Export or import all historical expenses, categories, cards & theme.',
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        key: const Key('export_backup_btn'),
+                        onTap: _openExportSheet,
+                        leading: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: colorScheme.primaryContainer
+                                .withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.upload_file_rounded,
+                            color: colorScheme.primary,
+                            size: 20,
+                          ),
+                        ),
+                        title: const Text(
+                          'Export Backup',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Save or share a .json backup file',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                      ),
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.35),
+                      ),
+                      ListTile(
+                        key: const Key('import_backup_btn'),
+                        onTap: _openImportSheet,
+                        leading: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: colorScheme.secondaryContainer
+                                .withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.download_rounded,
+                            color: colorScheme.secondary,
+                            size: 20,
+                          ),
+                        ),
+                        title: const Text(
+                          'Import Backup',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Restore from a .json file or pasted JSON',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                // Section 4 (Bottom): Appearance Theme Toggle
                 const _SectionHeader(
                   title: 'Appearance',
                   subtitle: 'Choose Auto (system default), Light, or Dark mode.',
@@ -834,15 +911,30 @@ class _ExportBackupSheet extends StatelessWidget {
 
   final AppBackupData backup;
 
-  Future<void> _shareFile(BuildContext context) async {
-    final jsonString = backup.toPrettyJsonString();
+  String get _fileName {
     final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
-    final fileName = 'ortoni_wallet_backup_$dateTag.json';
-    final file = XFile.fromData(
-      Uint8List.fromList(utf8.encode(jsonString)),
-      name: fileName,
+    return 'ortoni_wallet_backup_$dateTag.json';
+  }
+
+  Future<void> _saveFile(BuildContext context) async {
+    final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
+    final savedUri = await FilePicker.saveFile(
+      fileName: _fileName,
+      bytes: bytes,
       mimeType: 'application/json',
+      dialogTitle: 'Save Ortoni Wallet Backup',
     );
+    if (savedUri == null || !context.mounted) return;
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Backup saved as $_fileName')),
+    );
+  }
+
+  Future<void> _shareFile(BuildContext context) async {
+    final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
+    final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
+    final file = await createOrtoniBackupXFile(_fileName, bytes);
     await SharePlus.instance.share(
       ShareParams(
         files: [file],
@@ -902,10 +994,17 @@ class _ExportBackupSheet extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
+              key: const Key('save_backup_file_btn'),
+              onPressed: () => _saveFile(context),
+              icon: const Icon(Icons.save_alt_rounded),
+              label: const Text('Save .json File'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
               key: const Key('share_backup_file_btn'),
               onPressed: () => _shareFile(context),
               icon: const Icon(Icons.ios_share_rounded),
-              label: const Text('Share / Save .json File'),
+              label: const Text('Share .json File'),
             ),
             const SizedBox(height: 10),
             OutlinedButton.icon(

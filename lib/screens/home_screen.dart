@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
           storageService: widget.storageService,
           themeMode: widget.themeMode,
           onThemeModeChanged: widget.onThemeModeChanged,
+          initialDate: widget.initialDate,
           onChanged: () {
             setState(() => _settingsVersion += 1);
           },

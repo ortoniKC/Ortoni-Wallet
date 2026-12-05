@@ -281,12 +281,22 @@ void main() {
     expect(find.byKey(const Key('add_category_btn')), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.byKey(const Key('add_card_ai_btn')),
-      180,
+      find.text('My Credit Cards'),
+      100,
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('My Credit Cards'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Axis Bank Flipkart'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Axis Bank Flipkart'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('add_card_ai_btn')),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('IDFC FIRST Select'), findsOneWidget);
     expect(find.text('Amazon Pay ICICI'), findsOneWidget);
     expect(find.byKey(const Key('add_card_ai_btn')), findsOneWidget);
@@ -417,7 +427,7 @@ void main() {
     expect(find.byKey(const Key('open_settings_btn')), findsOneWidget);
   });
 
-  testWidgets('SettingsPage AppBar opens Export and Import backup sheets',
+  testWidgets('SettingsPage Backup & Restore section opens Export and Import sheets',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final storage = ExpenseStorageService();
@@ -428,13 +438,19 @@ void main() {
     await tester.tap(find.byKey(const Key('open_settings_btn')));
     await tester.pumpAndSettle();
 
+    await _scrollTo(tester, find.text('Backup & Restore'));
+    expect(find.text('Backup & Restore'), findsOneWidget);
+
+    await _scrollTo(tester, find.byKey(const Key('export_backup_btn')));
     expect(find.byKey(const Key('export_backup_btn')), findsOneWidget);
+
+    await _scrollTo(tester, find.byKey(const Key('import_backup_btn')));
     expect(find.byKey(const Key('import_backup_btn')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('export_backup_btn')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Export Backup'), findsOneWidget);
+    expect(find.byKey(const Key('save_backup_file_btn')), findsOneWidget);
     expect(find.byKey(const Key('share_backup_file_btn')), findsOneWidget);
     expect(find.byKey(const Key('copy_backup_json_btn')), findsOneWidget);
 
@@ -444,7 +460,6 @@ void main() {
     await tester.tap(find.byKey(const Key('import_backup_btn')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Import Backup'), findsOneWidget);
     expect(find.byKey(const Key('pick_backup_file_btn')), findsOneWidget);
     expect(find.byKey(const Key('import_backup_json_input')), findsOneWidget);
 
@@ -459,5 +474,48 @@ void main() {
     expect(find.byKey(const Key('confirm_restore_backup_btn')), findsOneWidget);
     expect(find.text('Merge'), findsOneWidget);
     expect(find.text('Replace All'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Saving category shows snackbar only when current month is already saved',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    // Unsaved current month (2026-11): saving template updates it directly, so no snackbar.
+    await tester.tap(find.byKey(const Key('open_settings_btn')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Savings').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('cat_save_btn')));
+    await tester.pumpAndSettle();
+
+    const msg =
+        'Changes apply to new months. Current saved month remains unchanged.';
+    expect(find.text(msg), findsNothing);
+
+    // Go back and save a change in current month (2026-11).
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('salary_input')), '50000');
+    await tester.pumpAndSettle();
+
+    // Now current month is saved -> saving category shows the snackbar.
+    await tester.tap(find.byKey(const Key('open_settings_btn')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Savings').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('cat_save_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(msg), findsOneWidget);
   });
 }

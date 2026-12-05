@@ -226,6 +226,14 @@ class ExpenseStorageService {
     return result.record;
   }
 
+  /// Returns whether a snapshot for [year]-[month] has already been saved.
+  Future<bool> hasSavedMonth(int year, int month) async {
+    final prefs = await SharedPreferences.getInstance();
+    final targetKey = '$year-${month.toString().padLeft(2, '0')}';
+    final raw = prefs.getString('$_recordPrefix$targetKey');
+    return raw != null && raw.isNotEmpty;
+  }
+
   Future<LoadMonthResult> loadMonthWithCarryForward(
     int year,
     int month,
