@@ -10,15 +10,15 @@ Future<void> main() async {
   final storageService = ExpenseStorageService();
   final initialThemeMode = await storageService.loadThemeMode();
   runApp(
-    SaveOnExpenseApp(
+    OrtoniWalletApp(
       storageService: storageService,
       initialThemeMode: initialThemeMode,
     ),
   );
 }
 
-class SaveOnExpenseApp extends StatefulWidget {
-  const SaveOnExpenseApp({
+class OrtoniWalletApp extends StatefulWidget {
+  const OrtoniWalletApp({
     super.key,
     required this.storageService,
     this.authService,
@@ -32,10 +32,10 @@ class SaveOnExpenseApp extends StatefulWidget {
   final DateTime? initialDate;
 
   @override
-  State<SaveOnExpenseApp> createState() => _SaveOnExpenseAppState();
+  State<OrtoniWalletApp> createState() => _OrtoniWalletAppState();
 }
 
-class _SaveOnExpenseAppState extends State<SaveOnExpenseApp> {
+class _OrtoniWalletAppState extends State<OrtoniWalletApp> {
   late ThemeMode _themeMode;
   late final BiometricAuthService _authService;
 

@@ -11,7 +11,7 @@ class _AlwaysPassAuthService implements BiometricAuthService {
 }
 
 Widget _buildTestApp(ExpenseStorageService storage) {
-  return SaveOnExpenseApp(
+  return OrtoniWalletApp(
     storageService: storage,
     authService: _AlwaysPassAuthService(),
     initialDate: DateTime(2026, 11, 30),
@@ -33,7 +33,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('SaveOnExpenseApp has 2 tabs, system theme default, and checklist categories',
+  testWidgets('OrtoniWalletApp has 2 tabs, system theme default, and checklist categories',
       (WidgetTester tester) async {
     final storage = ExpenseStorageService();
     await tester.pumpWidget(_buildTestApp(storage));
