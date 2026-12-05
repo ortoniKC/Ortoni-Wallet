@@ -72,6 +72,7 @@ class _RewardsTabState extends State<RewardsTab> {
   double get _spendAmount => evaluateAmountExpression(_amountController.text);
 
   Future<void> _openMerchantPicker() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.lightImpact();
     final picked = await showModalBottomSheet<MerchantCategory>(
       context: context,

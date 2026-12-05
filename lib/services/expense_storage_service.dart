@@ -18,6 +18,125 @@ class LoadMonthResult {
   final DateTime? carriedFromDate;
 }
 
+/// How an imported backup interacts with existing local data.
+enum BackupImportMode {
+  replaceAll,
+  merge,
+}
+
+/// Complete portable snapshot of Ortoni Wallet settings, cards, and monthly history.
+class AppBackupData {
+  const AppBackupData({
+    this.version = 1,
+    required this.exportedAt,
+    required this.themeMode,
+    required this.expenseTemplate,
+    required this.creditCards,
+    required this.monthlyRecords,
+  });
+
+  final int version;
+  final DateTime exportedAt;
+  final ThemeMode themeMode;
+  final List<CategoryConfig> expenseTemplate;
+  final List<CreditCardRuleConfig> creditCards;
+  final List<MonthlyExpenseRecord> monthlyRecords;
+
+  Map<String, dynamic> toJson() => {
+        'app': 'ortoni_wallet',
+        'version': version,
+        'exportedAt': exportedAt.toIso8601String(),
+        'themeMode': switch (themeMode) {
+          ThemeMode.light => 'light',
+          ThemeMode.dark => 'dark',
+          ThemeMode.system => 'system',
+        },
+        'expenseTemplate': expenseTemplate.map((c) => c.toJson()).toList(),
+        'creditCards': creditCards.map((c) => c.toJson()).toList(),
+        'monthlyRecords': monthlyRecords.map((r) => r.toJson()).toList(),
+      };
+
+  String toPrettyJsonString() =>
+      const JsonEncoder.withIndent('  ').convert(toJson());
+
+  /// Parses and validates a backup JSON string. Throws [FormatException] on invalid input.
+  static AppBackupData parseJsonString(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      throw const FormatException('Backup JSON is empty.');
+    }
+
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(trimmed);
+    } catch (_) {
+      throw const FormatException('Invalid JSON format.');
+    }
+
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Backup root must be a JSON object.');
+    }
+
+    final hasKnownSection = decoded.containsKey('monthlyRecords') ||
+        decoded.containsKey('expenseTemplate') ||
+        decoded.containsKey('creditCards');
+    if (!hasKnownSection) {
+      throw const FormatException(
+        'Backup JSON is missing Ortoni Wallet data sections.',
+      );
+    }
+
+    final version = (decoded['version'] as num?)?.toInt() ?? 1;
+    final exportedAt = DateTime.tryParse(
+          decoded['exportedAt']?.toString() ?? '',
+        ) ??
+        DateTime.now();
+
+    final themeMode = switch (decoded['themeMode']?.toString()) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+
+    final rawTemplate = decoded['expenseTemplate'];
+    final expenseTemplate = rawTemplate is List
+        ? rawTemplate
+            .map((e) => CategoryConfig.fromJson(e as Map<String, dynamic>))
+            .toList()
+        : <CategoryConfig>[];
+
+    final rawCards = decoded['creditCards'];
+    final creditCards = rawCards is List
+        ? rawCards
+            .map(
+              (e) => CreditCardRuleConfig.fromJson(e as Map<String, dynamic>),
+            )
+            .toList()
+        : <CreditCardRuleConfig>[];
+
+    final rawRecords = decoded['monthlyRecords'];
+    final monthlyRecords = rawRecords is List
+        ? rawRecords
+            .map(
+              (e) => MonthlyExpenseRecord.fromJson(
+                e as Map<String, dynamic>,
+                templateFallback: expenseTemplate,
+              ),
+            )
+            .toList()
+        : <MonthlyExpenseRecord>[];
+
+    return AppBackupData(
+      version: version,
+      exportedAt: exportedAt,
+      themeMode: themeMode,
+      expenseTemplate: expenseTemplate,
+      creditCards: creditCards,
+      monthlyRecords: monthlyRecords,
+    );
+  }
+}
+
 /// Persists monthly expense snapshots, user's category template,
 /// credit card rules, and theme preference locally.
 class ExpenseStorageService {
@@ -317,5 +436,97 @@ class ExpenseStorageService {
       ThemeMode.system => 'system',
     };
     await prefs.setString(_themeModeKey, value);
+  }
+
+  /// Exports all historical monthly records, expense category template,
+  /// credit card rules, and theme preference into a portable [AppBackupData].
+  Future<AppBackupData> exportBackup() async {
+    final prefs = await SharedPreferences.getInstance();
+    final template = await loadExpenseTemplate();
+    final cards = await loadCreditCards();
+    final themeMode = await loadThemeMode();
+
+    final recordKeys = prefs
+        .getKeys()
+        .where((k) => k.startsWith(_recordPrefix))
+        .toList()
+      ..sort();
+
+    final records = <MonthlyExpenseRecord>[];
+    for (final key in recordKeys) {
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        records.add(
+          MonthlyExpenseRecord.fromJson(
+            jsonDecode(raw) as Map<String, dynamic>,
+            templateFallback: template,
+          ),
+        );
+      } catch (_) {
+        continue;
+      }
+    }
+
+    return AppBackupData(
+      exportedAt: DateTime.now(),
+      themeMode: themeMode,
+      expenseTemplate: template,
+      creditCards: cards,
+      monthlyRecords: records,
+    );
+  }
+
+  /// Restores [backup] into local storage using either [BackupImportMode.replaceAll]
+  /// or [BackupImportMode.merge].
+  Future<void> importBackup(
+    AppBackupData backup, {
+    required BackupImportMode mode,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    if (mode == BackupImportMode.replaceAll) {
+      final existingRecordKeys =
+          prefs.getKeys().where((k) => k.startsWith(_recordPrefix)).toList();
+      for (final key in existingRecordKeys) {
+        await prefs.remove(key);
+      }
+
+      if (backup.expenseTemplate.isNotEmpty) {
+        await saveExpenseTemplate(backup.expenseTemplate);
+      }
+      if (backup.creditCards.isNotEmpty) {
+        await saveCreditCards(backup.creditCards);
+      }
+      await saveThemeMode(backup.themeMode);
+      for (final record in backup.monthlyRecords) {
+        await saveMonthRecord(record);
+      }
+      return;
+    }
+
+    // Merge mode: preserve non-conflicting categories, cards, and months.
+    if (backup.expenseTemplate.isNotEmpty) {
+      final existingTemplate = await loadExpenseTemplate();
+      final byId = {for (final c in existingTemplate) c.id: c};
+      for (final incoming in backup.expenseTemplate) {
+        byId[incoming.id] = incoming;
+      }
+      await saveExpenseTemplate(byId.values.toList());
+    }
+
+    if (backup.creditCards.isNotEmpty) {
+      final existingCards = await loadCreditCards();
+      final byId = {for (final c in existingCards) c.id: c};
+      for (final incoming in backup.creditCards) {
+        byId[incoming.id] = incoming;
+      }
+      await saveCreditCards(byId.values.toList());
+    }
+
+    await saveThemeMode(backup.themeMode);
+    for (final record in backup.monthlyRecords) {
+      await saveMonthRecord(record);
+    }
   }
 }

@@ -29,6 +29,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _settingsVersion = 0;
 
   void _openSettings() {
+    FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.lightImpact();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -64,16 +65,24 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text(
           'Ortoni Wallet',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              key: const Key('open_settings_btn'),
-              tooltip: 'Personalize App',
-              onPressed: _openSettings,
-              icon: const Icon(Icons.tune_rounded),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: IconButton(
+                  key: const Key('open_settings_btn'),
+                  tooltip: 'Personalize App',
+                  onPressed: _openSettings,
+                  icon: const Icon(Icons.tune_rounded),
+                ),
+              ),
             ),
           ),
         ],
@@ -98,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: _selectedIndex,
         onSelected: (index) {
           if (index == _selectedIndex) return;
+          FocusManager.instance.primaryFocus?.unfocus();
           HapticFeedback.selectionClick();
           setState(() => _selectedIndex = index);
         },

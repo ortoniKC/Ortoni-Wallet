@@ -246,5 +246,77 @@ void main() {
       expect(loaded.any((c) => c.id == 'axis_flipkart'), isTrue);
       expect(loaded.any((c) => c.id == 'idfc_select'), isTrue);
     });
+
+    test('exportBackup and importBackup round-trip replaceAll & merge modes',
+        () async {
+      final storage = ExpenseStorageService();
+
+      await storage.saveThemeMode(ThemeMode.dark);
+      await storage.saveMonthRecord(
+        MonthlyExpenseRecord(
+          year: 2026,
+          month: 1,
+          salary: 85000,
+          items: [
+            CategoryExpenseItem.fromConfig(
+              defaultExpenseTemplate().first,
+              amount: 15000,
+              isChecked: true,
+            ),
+          ],
+        ),
+      );
+      await storage.saveCreditCards([
+        ...defaultCreditCards(),
+        const CreditCardRuleConfig(
+          id: 'custom_test_card',
+          name: 'Custom Test Card',
+          shortName: 'TestCard',
+          baseRate: 2.0,
+          categoryRates: {'dining': 5.0},
+          isEnabled: true,
+        ),
+      ]);
+
+      final exported = await storage.exportBackup();
+      final jsonStr = exported.toPrettyJsonString();
+      final parsed = AppBackupData.parseJsonString(jsonStr);
+
+      expect(parsed.monthlyRecords.length, 1);
+      expect(parsed.monthlyRecords.first.salary, 85000);
+      expect(parsed.themeMode, ThemeMode.dark);
+      expect(parsed.creditCards.any((c) => c.id == 'custom_test_card'), isTrue);
+
+      // Add a different local month, then test merge preserves it
+      SharedPreferences.setMockInitialValues({});
+      await storage.saveMonthRecord(
+        MonthlyExpenseRecord(year: 2026, month: 2, salary: 90000),
+      );
+      await storage.importBackup(parsed, mode: BackupImportMode.merge);
+
+      final janMerged = await storage.loadMonthRecord(2026, 1);
+      final febMerged = await storage.loadMonthRecord(2026, 2);
+      expect(janMerged.salary, 85000);
+      expect(febMerged.salary, 90000);
+
+      // Test replaceAll removes February and restores only January
+      await storage.importBackup(parsed, mode: BackupImportMode.replaceAll);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('monthly_expense_2026-02'), isFalse);
+      expect(prefs.containsKey('monthly_expense_2026-01'), isTrue);
+      expect(await storage.loadThemeMode(), ThemeMode.dark);
+    });
+
+    test('AppBackupData.parseJsonString throws FormatException on invalid JSON',
+        () {
+      expect(
+        () => AppBackupData.parseJsonString('not json'),
+        throwsFormatException,
+      );
+      expect(
+        () => AppBackupData.parseJsonString('{"hello": "world"}'),
+        throwsFormatException,
+      );
+    });
   });
 }

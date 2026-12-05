@@ -1,10 +1,15 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/credit_card_models.dart';
 import '../models/expense_models.dart';
 import '../services/ai_card_prompt_service.dart';
 import '../services/expense_storage_service.dart';
 import '../widgets/fintech_ui.dart';
+import 'about_page.dart';
 
 /// Full-screen Settings page with zero stacked popups:
 /// 1. Expense Categories & Recurrence Rules
@@ -94,6 +99,45 @@ class _SettingsPageState extends State<SettingsPage> {
     await _saveCards(next);
   }
 
+  Future<void> _openExportSheet() async {
+    HapticFeedback.lightImpact();
+    final backup = await widget.storageService.exportBackup();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ExportBackupSheet(backup: backup),
+    );
+  }
+
+  Future<void> _openImportSheet() async {
+    HapticFeedback.lightImpact();
+    final restored = await showModalBottomSheet<AppBackupData>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ImportBackupSheet(storageService: widget.storageService),
+    );
+    if (restored == null || !mounted) return;
+
+    widget.onThemeModeChanged(restored.themeMode);
+    widget.onChanged();
+    setState(() => _themeMode = restored.themeMode);
+    await _loadAll();
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Restored ${restored.monthlyRecords.length} months, '
+          '${restored.expenseTemplate.length} categories & '
+          '${restored.creditCards.length} cards.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -102,6 +146,23 @@ class _SettingsPageState extends State<SettingsPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Personalize App'),
+        actions: [
+          IconButton(
+            key: const Key('export_backup_btn'),
+            tooltip: 'Export Backup',
+            onPressed: _loading ? null : _openExportSheet,
+            icon: const Icon(Icons.upload_file_rounded),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: IconButton(
+              key: const Key('import_backup_btn'),
+              tooltip: 'Import Backup',
+              onPressed: _loading ? null : _openImportSheet,
+              icon: const Icon(Icons.download_rounded),
+            ),
+          ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -291,6 +352,43 @@ class _SettingsPageState extends State<SettingsPage> {
                     setState(() => _themeMode = mode);
                     widget.onThemeModeChanged(mode);
                   },
+                ),
+
+                const SizedBox(height: 24),
+
+                // Section 4: About Ortoni Wallet
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    key: const Key('open_about_page_btn'),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer
+                            .withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.info_outline_rounded,
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    title: const Text(
+                      'About Ortoni Wallet',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text('Author, version & privacy info'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AboutPage(),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
@@ -726,6 +824,339 @@ class _AiCardImportPageState extends State<_AiCardImportPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ExportBackupSheet extends StatelessWidget {
+  const _ExportBackupSheet({required this.backup});
+
+  final AppBackupData backup;
+
+  Future<void> _shareFile(BuildContext context) async {
+    final jsonString = backup.toPrettyJsonString();
+    final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
+    final fileName = 'ortoni_wallet_backup_$dateTag.json';
+    final file = XFile.fromData(
+      Uint8List.fromList(utf8.encode(jsonString)),
+      name: fileName,
+      mimeType: 'application/json',
+    );
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [file],
+        subject: 'Ortoni Wallet Backup ($dateTag)',
+      ),
+    );
+  }
+
+  Future<void> _copyJson(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: backup.toPrettyJsonString()));
+    if (!context.mounted) return;
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Backup JSON copied to clipboard')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return FintechBottomSheetFrame(
+      title: 'Export Backup',
+      subtitle: 'All historical expenses, categories, card rules & theme',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FintechPill(
+                    label: '${backup.monthlyRecords.length} months',
+                    compact: true,
+                    selected: true,
+                  ),
+                  FintechPill(
+                    label: '${backup.expenseTemplate.length} categories',
+                    compact: true,
+                  ),
+                  FintechPill(
+                    label: '${backup.creditCards.length} cards',
+                    compact: true,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('share_backup_file_btn'),
+              onPressed: () => _shareFile(context),
+              icon: const Icon(Icons.ios_share_rounded),
+              label: const Text('Share / Save .json File'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const Key('copy_backup_json_btn'),
+              onPressed: () => _copyJson(context),
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text('Copy JSON to Clipboard'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ImportBackupSheet extends StatefulWidget {
+  const _ImportBackupSheet({required this.storageService});
+
+  final ExpenseStorageService storageService;
+
+  @override
+  State<_ImportBackupSheet> createState() => _ImportBackupSheetState();
+}
+
+class _ImportBackupSheetState extends State<_ImportBackupSheet> {
+  final TextEditingController _jsonCtrl = TextEditingController();
+  AppBackupData? _parsed;
+  BackupImportMode _mode = BackupImportMode.merge;
+  String? _error;
+  bool _restoring = false;
+
+  @override
+  void dispose() {
+    _jsonCtrl.dispose();
+    super.dispose();
+  }
+
+  void _tryParse(String raw) {
+    try {
+      final parsed = AppBackupData.parseJsonString(raw);
+      setState(() {
+        _parsed = parsed;
+        _error = null;
+      });
+    } on FormatException catch (e) {
+      setState(() {
+        _parsed = null;
+        _error = e.message;
+      });
+    }
+  }
+
+  Future<void> _pickFile() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (files.isEmpty) return;
+
+      final picked = files.single;
+      final raw = await picked.xFile.readAsString();
+      _jsonCtrl.text = raw;
+      _tryParse(raw);
+    } catch (_) {
+      setState(() {
+        _error = 'Unable to read the selected file.';
+      });
+    }
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text ?? '';
+    if (text.trim().isEmpty) return;
+    _jsonCtrl.text = text;
+    _tryParse(text);
+  }
+
+  Future<void> _confirmRestore() async {
+    final backup = _parsed;
+    if (backup == null || _restoring) return;
+
+    setState(() => _restoring = true);
+    await widget.storageService.importBackup(backup, mode: _mode);
+    if (!mounted) return;
+    Navigator.of(context).pop(backup);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final parsed = _parsed;
+
+    return FintechBottomSheetFrame(
+      title: 'Import Backup',
+      subtitle: 'Load a .json backup file or paste backup JSON',
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (parsed == null) ...[
+              FilledButton.icon(
+                key: const Key('pick_backup_file_btn'),
+                onPressed: _pickFile,
+                icon: const Icon(Icons.folder_open_rounded),
+                label: const Text('Choose .json File'),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Or paste backup JSON',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const Key('paste_backup_json_btn'),
+                    onPressed: _pasteFromClipboard,
+                    icon: const Icon(Icons.content_paste_rounded, size: 16),
+                    label: const Text('Paste'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                key: const Key('import_backup_json_input'),
+                controller: _jsonCtrl,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  hintText: '{ "app": "ortoni_wallet", ... }',
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              OutlinedButton(
+                key: const Key('preview_backup_btn'),
+                onPressed: () => _tryParse(_jsonCtrl.text),
+                child: const Text('Preview Backup'),
+              ),
+            ] else ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Backup Ready (${DateFormat('dd MMM yyyy, hh:mm a').format(parsed.exportedAt)})',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FintechPill(
+                          label: '${parsed.monthlyRecords.length} months',
+                          compact: true,
+                          selected: true,
+                        ),
+                        FintechPill(
+                          label: '${parsed.expenseTemplate.length} categories',
+                          compact: true,
+                        ),
+                        FintechPill(
+                          label: '${parsed.creditCards.length} cards',
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Restore Mode',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              FintechSegmentedControl<BackupImportMode>(
+                selected: _mode,
+                items: const [
+                  (
+                    value: BackupImportMode.merge,
+                    label: 'Merge',
+                    icon: Icons.merge_rounded,
+                  ),
+                  (
+                    value: BackupImportMode.replaceAll,
+                    label: 'Replace All',
+                    icon: Icons.restart_alt_rounded,
+                  ),
+                ],
+                onChanged: (mode) => setState(() => _mode = mode),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _mode == BackupImportMode.merge
+                    ? 'Updates matching months/cards and keeps other local data.'
+                    : 'Clears existing monthly history and replaces all settings & cards.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _restoring
+                          ? null
+                          : () => setState(() => _parsed = null),
+                      child: const Text('Back'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      key: const Key('confirm_restore_backup_btn'),
+                      onPressed: _restoring ? null : _confirmRestore,
+                      child: Text(_restoring ? 'Restoring...' : 'Restore Backup'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

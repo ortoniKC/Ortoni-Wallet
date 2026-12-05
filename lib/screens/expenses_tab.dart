@@ -109,6 +109,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
   }
 
   Future<void> _openMonthYearPicker() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.lightImpact();
     final result = await showModalBottomSheet<(int, int)>(
       context: context,
@@ -128,6 +129,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
   }
 
   Future<void> _openCategorySheet(CategoryExpenseItem item) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.lightImpact();
     final result = await showModalBottomSheet<({double amount, Map<String, double> subAmounts})>(
       context: context,
@@ -423,6 +425,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   child: TextField(
                     key: const Key('salary_input'),
                     controller: _salaryController,
+                    onTapOutside: (_) =>
+                        FocusManager.instance.primaryFocus?.unfocus(),
                     textAlign: TextAlign.end,
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: Colors.white,

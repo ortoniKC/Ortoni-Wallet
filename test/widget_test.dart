@@ -301,6 +301,27 @@ void main() {
     expect(find.text('Auto'), findsOneWidget);
     expect(find.text('Light'), findsOneWidget);
     expect(find.text('Dark'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open_about_page_btn')),
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.byKey(const Key('open_about_page_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('About Ortoni Wallet'), findsOneWidget);
+    expect(find.text('Version 1.0.0'), findsOneWidget);
+    expect(find.text('Koushik Chatterjee'), findsOneWidget);
+    expect(find.text('koushik350@gmail.com'), findsOneWidget);
+
+    // Switch to Donate tab inside AboutPage
+    await tester.tap(find.text('Donate'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ortoni@axl'), findsOneWidget);
+    expect(find.text('Buy Me a Coffee'), findsOneWidget);
+    expect(find.text('PayPal'), findsOneWidget);
   });
 
   testWidgets('Supports + and - inline calculations in category and subcategory inputs',
@@ -351,5 +372,92 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Salary input does not regain focus after dismissing another input sheet',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    final salaryEditableFinder = find.descendant(
+      of: find.byKey(const Key('salary_input')),
+      matching: find.byType(EditableText),
+    );
+
+    await tester.tap(find.byKey(const Key('salary_input')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(salaryEditableFinder).focusNode.hasFocus, isTrue);
+
+    await _scrollTo(tester, find.byKey(const Key('health_insurance_row_tap')));
+    await tester.tap(find.byKey(const Key('health_insurance_row_tap')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('amount_health_insurance')), findsOneWidget);
+
+    // Simulate pressing the back button to close the category sheet
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('amount_health_insurance')), findsNothing);
+    expect(tester.widget<EditableText>(salaryEditableFinder).focusNode.hasFocus, isFalse);
+  });
+
+  testWidgets('HomeScreen AppBar renders settings action without overflow',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('open_settings_btn')), findsOneWidget);
+  });
+
+  testWidgets('SettingsPage AppBar opens Export and Import backup sheets',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('open_settings_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('export_backup_btn')), findsOneWidget);
+    expect(find.byKey(const Key('import_backup_btn')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('export_backup_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Export Backup'), findsOneWidget);
+    expect(find.byKey(const Key('share_backup_file_btn')), findsOneWidget);
+    expect(find.byKey(const Key('copy_backup_json_btn')), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('import_backup_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Import Backup'), findsOneWidget);
+    expect(find.byKey(const Key('pick_backup_file_btn')), findsOneWidget);
+    expect(find.byKey(const Key('import_backup_json_input')), findsOneWidget);
+
+    final backupJson = (await storage.exportBackup()).toPrettyJsonString();
+    await tester.enterText(
+      find.byKey(const Key('import_backup_json_input')),
+      backupJson,
+    );
+    await tester.tap(find.byKey(const Key('preview_backup_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('confirm_restore_backup_btn')), findsOneWidget);
+    expect(find.text('Merge'), findsOneWidget);
+    expect(find.text('Replace All'), findsOneWidget);
   });
 }
