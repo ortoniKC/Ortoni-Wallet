@@ -30,7 +30,7 @@ Always run tests after edits:
 
 ### `lib/`
 - `lib/main.dart` — Entry point (`main`), loads initial `ThemeMode`, wraps `HomeScreen` in `AppLockGate`.
-- `lib/theme/app_theme.dart` — `AppTheme.lightTheme` & `AppTheme.darkTheme` (`logoNavy` `#0E3B36`, `logoMintTeal` `#5EEAD4`, `logoGold` `#F5B942`, `logoIvory` `#F4F1EA`).
+- `lib/theme/app_theme.dart` — Ultra-Minimal Editorial `AppTheme.lightTheme` & `AppTheme.darkTheme` (`logoNavy` `#0E3B36`, `logoMintTeal` `#5EEAD4`, `logoGold` `#F5B942`, `logoIvory` `#F6F4EE`, `inkDark` `#14181F`, Obsidian `#0B0D11`).
 - `lib/models/expense_models.dart` — `RecurrenceRule` (`monthly`, `alternateMonth`, `oneTime`), `SubcategoryConfig`, `CategoryConfig`, `CategoryExpenseItem`, `MonthlyExpenseRecord`, and `defaultExpenseTemplate()`.
 - `lib/models/credit_card_models.dart` — `MerchantCategory`, `PaymentMode`, `RewardType`, `CreditCardRuleConfig`, `RewardEvaluation`, and `defaultCreditCards()` (Axis Bank Flipkart, IDFC FIRST Select, Amazon Pay ICICI).
 - `lib/services/expense_storage_service.dart` — `ExpenseStorageService`, `LoadMonthResult`, `AppBackupData`, `BackupImportMode` (`replaceAll`, `merge`).
@@ -65,6 +65,8 @@ Always run tests after edits:
 
 2. **Monthly Expenses & Carry-Forward (`ExpensesTab` + `ExpenseStorageService`)**
    - Each saved month is stored under `monthly_expense_YYYY-MM`.
+   - `ExpenseBreakdownDonutChart` collapses cleanly when `₹0` is allocated (and expands automatically when expenses exist or via `toggle_spending_breakdown_btn`).
+   - Checklist supports an `All | Pending` filter pill (`checklist_filter_pill`), per-category proportion bars, and an inline `Mark as Paid` toggle (`sheet_paid_toggle`) inside `_CategoryAmountSheet`.
    - Once a month is saved, it keeps its own snapshot intact even if the category template is later edited.
    - Unsaved/new months are built from `loadExpenseTemplate()` and carry forward from the most recent prior saved month using `RecurrenceRule`:
      - `monthly`: carries forward every month.
@@ -78,6 +80,7 @@ Always run tests after edits:
    - `_CategoryAmountSheet` also provides quick `+`, `−`, and `+₹500/+₹1000/+₹5000` pills.
 
 4. **Credit Card Rewards Optimizer (`RewardsTab` + `RewardCalculatorService`)**
+   - Uses a matte dark editorial Verdict card with a card accent stripe (`verdict_title`, reward value + effective `% back`), streamlined Spend Input card, and `Card Breakdown` comparison tiles.
    - Evaluates enabled cards by merchant category, payment mode (e.g. UPI exclusion on Axis vs IDFC), IDFC `> ₹20,000` threshold split (`3X + 10X`), birthday spend, and monthly caps.
    - Users can toggle cards, remove custom cards, or add new cards via `_AiCardImportPage` (`AiCardPromptService`).
 
@@ -127,3 +130,7 @@ Always run tests after edits:
 
 7. **Widget Test Scroll Order in `SettingsPage`**
    - When scrolling `SettingsPage`'s `ListView` in tests, `scrollUntilVisible` with a large delta (`180`) can overshoot section headers above target buttons. Scroll in smaller steps (`100`) to headers/items in top-to-bottom order.
+
+8. **Editorial UI & Row Overflow Safety**
+   - Header rows like `Monthly Checklist` share space with `All/Pending` and `X / Y done` pills; always wrap the text title in `Expanded` with `maxLines: 1, overflow: TextOverflow.ellipsis` so narrower viewports or `Ahem` test fonts never overflow.
+   - `ExpensesTab` has `108px` bottom padding to clear the frosted `FloatingPillNavBar`.

@@ -112,7 +112,7 @@ class _RewardsTabState extends State<RewardsTab> {
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
         children: [
           // Animated Hero Recommendation Pass
           _buildRecommendationHero(recommendation, theme, colorScheme),
@@ -289,12 +289,25 @@ class _RewardsTabState extends State<RewardsTab> {
 
             const SizedBox(height: 18),
 
-            Text(
-              'Card Breakdown',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.3,
-              ),
+            // Section Header
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Card Breakdown',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                Text(
+                  '${recommendation.estimates.length} active',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
 
@@ -304,7 +317,7 @@ class _RewardsTabState extends State<RewardsTab> {
                 isWinner:
                     recommendation.recommendedCard?.id == estimate.card.id,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 9),
             ],
           ],
         ],
@@ -321,112 +334,147 @@ class _RewardsTabState extends State<RewardsTab> {
     final winnerColor = rec.recommendedCard?.accentColor ?? colorScheme.outline;
     final winnerEstimate =
         rec.estimates.isNotEmpty ? rec.estimates.first : null;
+    final isDark = theme.brightness == Brightness.dark;
+    final matteDark =
+        isDark ? const Color(0xFF151921) : const Color(0xFF14181F);
 
     return AnimatedContainer(
       duration: AppTokens.medium,
       curve: Curves.easeOutCubic,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: hasWinner
-            ? LinearGradient(
-                colors: [
-                  winnerColor,
-                  Color.lerp(winnerColor, Colors.black, 0.22)!,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              )
-            : null,
-        color: hasWinner ? null : colorScheme.surfaceContainerHighest,
+        color: hasWinner ? matteDark : theme.cardTheme.color,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: hasWinner
+              ? winnerColor.withValues(alpha: 0.45)
+              : colorScheme.outlineVariant.withValues(alpha: 0.75),
+          width: 0.9,
+        ),
         boxShadow: hasWinner
             ? [
                 BoxShadow(
-                  color: winnerColor.withValues(alpha: 0.28),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
+                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.1),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ]
             : null,
       ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    hasWinner
-                        ? Icons.workspace_premium_rounded
-                        : Icons.info_outline_rounded,
-                    color:
-                        hasWinner ? Colors.white : colorScheme.onSurfaceVariant,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    hasWinner ? 'BEST CARD TO USE' : 'ADVISORY',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: hasWinner
-                          ? Colors.white.withValues(alpha: 0.88)
-                          : colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ],
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hasWinner)
+              Container(
+                width: 5,
+                color: winnerColor,
               ),
-              if (hasWinner && winnerEstimate != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: AnimatedCurrencyText(
-                    value: winnerEstimate.rewardValueInr,
-                    prefix: '+',
-                    suffix: ' reward',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              hasWinner
+                                  ? Icons.workspace_premium_rounded
+                                  : Icons.info_outline_rounded,
+                              color: hasWinner
+                                  ? winnerColor
+                                  : colorScheme.onSurfaceVariant,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              hasWinner ? 'BEST CARD TO USE' : 'ADVISORY',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: hasWinner
+                                    ? Colors.white.withValues(alpha: 0.68)
+                                    : colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.2,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (hasWinner && winnerEstimate != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: winnerColor.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: winnerColor.withValues(alpha: 0.45),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AnimatedCurrencyText(
+                                  value: winnerEstimate.rewardValueInr,
+                                  prefix: '+',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  ' (${winnerEstimate.effectiveRatePercent.toStringAsFixed(1)}%)',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: Colors.white.withValues(alpha: 0.85),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          AnimatedSwitcher(
-            duration: AppTokens.fast,
-            child: Align(
-              key: ValueKey(rec.verdictTitle),
-              alignment: Alignment.centerLeft,
-              child: Text(
-                rec.verdictTitle,
-                key: const Key('verdict_title'),
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  color: hasWinner ? Colors.white : colorScheme.onSurface,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.4,
+                    const SizedBox(height: 12),
+                    AnimatedSwitcher(
+                      duration: AppTokens.fast,
+                      child: Align(
+                        key: ValueKey(rec.verdictTitle),
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          rec.verdictTitle,
+                          key: const Key('verdict_title'),
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            color: hasWinner
+                                ? Colors.white
+                                : colorScheme.onSurface,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      rec.verdictSubtitle,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: hasWinner
+                            ? Colors.white.withValues(alpha: 0.78)
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            rec.verdictSubtitle,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: hasWinner
-                  ? Colors.white.withValues(alpha: 0.9)
-                  : colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -526,136 +574,142 @@ class _CardComparisonTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return AnimatedContainer(
+    return AnimatedOpacity(
+      opacity: estimate.isExcluded ? 0.72 : 1.0,
       duration: AppTokens.fast,
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color,
-        borderRadius: BorderRadius.circular(AppTokens.cardRadius),
-        border: Border.all(
-          color: isWinner
-              ? estimate.card.accentColor
-              : colorScheme.outlineVariant.withValues(alpha: 0.4),
-          width: isWinner ? 1.8 : 1,
+      child: AnimatedContainer(
+        duration: AppTokens.fast,
+        decoration: BoxDecoration(
+          color: theme.cardTheme.color,
+          borderRadius: BorderRadius.circular(AppTokens.cardRadius),
+          border: Border.all(
+            color: isWinner
+                ? estimate.card.accentColor.withValues(alpha: 0.8)
+                : colorScheme.outlineVariant.withValues(alpha: 0.65),
+            width: isWinner ? 1.4 : 0.9,
+          ),
         ),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 28,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      estimate.card.accentColor,
-                      estimate.card.accentColor.withValues(alpha: 0.75),
-                    ],
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: estimate.card.accentColor,
+                    borderRadius: BorderRadius.circular(6),
                   ),
-                  borderRadius: BorderRadius.circular(6),
+                  child: const Icon(
+                    Icons.credit_card_rounded,
+                    size: 15,
+                    color: Colors.white,
+                  ),
                 ),
-                child: const Icon(
-                  Icons.credit_card_rounded,
-                  size: 16,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            estimate.card.name,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              estimate.card.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
                             ),
                           ),
-                        ),
-                        if (isWinner) ...[
-                          const SizedBox(width: 8),
-                          FintechPill(
-                            label: 'Best',
-                            compact: true,
-                            selected: true,
-                            accentColor: estimate.card.accentColor,
-                          ),
+                          if (isWinner) ...[
+                            const SizedBox(width: 8),
+                            FintechPill(
+                              label: 'Best',
+                              compact: true,
+                              selected: true,
+                              accentColor: estimate.card.accentColor,
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        estimate.card.tagline,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    AnimatedCurrencyText(
+                      value: estimate.rewardValueInr,
+                      decimalDigits: 2,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                        color: estimate.isExcluded
+                            ? colorScheme.onSurfaceVariant
+                            : (isWinner
+                                ? estimate.card.accentColor
+                                : colorScheme.onSurface),
+                      ),
                     ),
                     Text(
-                      estimate.card.tagline,
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      '${estimate.effectiveRatePercent.toStringAsFixed(2)}% back',
+                      style: theme.textTheme.labelSmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color:
+                    colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(8),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  AnimatedCurrencyText(
-                    value: estimate.rewardValueInr,
-                    decimalDigits: 2,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                      color: estimate.isExcluded
-                          ? colorScheme.onSurfaceVariant
-                          : colorScheme.primary,
-                    ),
-                  ),
-                  Text(
-                    '${estimate.effectiveRatePercent.toStringAsFixed(2)}% return',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+              child: Text(
+                estimate.rewardSummary,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              estimate.reason,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (estimate.capNote != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                estimate.capNote!,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.secondary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color:
-                  colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              estimate.rewardSummary,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            estimate.reason,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if (estimate.capNote != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              estimate.capNote!,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colorScheme.tertiary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }

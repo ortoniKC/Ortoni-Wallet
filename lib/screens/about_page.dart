@@ -49,6 +49,13 @@ class _AboutPageState extends State<AboutPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('About Ortoni Wallet'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(0.8),
+          child: Divider(
+            height: 0.8,
+            color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+          ),
+        ),
       ),
       body: Column(
         children: [
@@ -98,17 +105,14 @@ class _AboutPageState extends State<AboutPage> {
             child: Column(
               children: [
                 Container(
-                  width: 84,
-                  height: 84,
+                  width: 80,
+                  height: 80,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(22),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colorScheme.primary.withValues(alpha: 0.2),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                      width: 0.9,
+                    ),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Image.asset(

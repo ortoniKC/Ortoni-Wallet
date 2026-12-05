@@ -518,4 +518,48 @@ void main() {
 
     expect(find.text(msg), findsOneWidget);
   });
+
+  testWidgets(
+      'Collapsible Spending Breakdown, Mark as Paid in sheet, and Pending filter work',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    // When ₹0 allocated, chart starts collapsed cleanly; tapping expands empty_chart.
+    expect(find.byKey(const Key('empty_chart')), findsNothing);
+    await tester.tap(find.byKey(const Key('toggle_spending_breakdown_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('empty_chart')), findsOneWidget);
+
+    // Enter amount & mark Paid from inside _CategoryAmountSheet.
+    await _scrollTo(tester, find.byKey(const Key('health_insurance_row_tap')));
+    await tester.tap(find.byKey(const Key('health_insurance_row_tap')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('amount_health_insurance')),
+      '3500',
+    );
+    await tester.tap(find.byKey(const Key('sheet_paid_toggle')));
+    await tester.tap(find.byKey(const Key('sub_dialog_save')));
+    await tester.pumpAndSettle();
+
+    // Scroll back up to Monthly Checklist header and check completion & Pending filter.
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('checklist_filter_pill')),
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 8 done'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('checklist_filter_pill')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.byKey(const Key('health_insurance_row_tap')), findsNothing);
+  });
 }

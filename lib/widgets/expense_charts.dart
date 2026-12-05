@@ -4,8 +4,8 @@ import '../models/credit_card_models.dart';
 import '../models/expense_models.dart';
 import 'fintech_ui.dart';
 
-/// Animated donut chart + legend visualizing category-wise monthly expenses.
-class ExpenseBreakdownDonutChart extends StatelessWidget {
+/// Collapsible animated donut chart + legend visualizing category-wise monthly expenses.
+class ExpenseBreakdownDonutChart extends StatefulWidget {
   const ExpenseBreakdownDonutChart({
     super.key,
     required this.record,
@@ -14,212 +14,258 @@ class ExpenseBreakdownDonutChart extends StatelessWidget {
   final MonthlyExpenseRecord record;
 
   @override
+  State<ExpenseBreakdownDonutChart> createState() =>
+      _ExpenseBreakdownDonutChartState();
+}
+
+class _ExpenseBreakdownDonutChartState
+    extends State<ExpenseBreakdownDonutChart> {
+  bool? _userExpanded;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final total = record.totalAllocated;
+    final total = widget.record.totalAllocated;
     final nonZeroItems =
-        record.items.where((item) => item.amount > 0).toList();
+        widget.record.items.where((item) => item.amount > 0).toList();
+    final isExpanded = _userExpanded ?? (total > 0);
 
     return Card(
       key: const Key('expense_breakdown_chart'),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.donut_large_rounded,
-                      size: 18,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Spending Breakdown',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                  ],
-                ),
-                AnimatedOpacity(
-                  opacity: total > 0 ? 1.0 : 0.0,
-                  duration: AppTokens.fast,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color:
-                          colorScheme.primaryContainer.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: AnimatedCurrencyText(
-                      value: total,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: const Key('toggle_spending_breakdown_btn'),
+            onTap: () => setState(() => _userExpanded = !isExpanded),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.donut_large_rounded,
+                    size: 17,
+                    color: colorScheme.primary,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            AnimatedSwitcher(
-              duration: AppTokens.medium,
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: total <= 0
-                  ? Container(
-                      key: const ValueKey('empty_chart'),
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 22,
-                        horizontal: 16,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.pie_chart_outline_rounded,
-                            size: 28,
-                            color: colorScheme.onSurfaceVariant
-                                .withValues(alpha: 0.6),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Tap any category below to add amounts and see your spending chart.',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Row(
-                      key: const ValueKey('populated_chart'),
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(
-                          width: 128,
-                          height: 128,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              TweenAnimationBuilder<double>(
-                                tween: Tween<double>(begin: 0.0, end: 1.0),
-                                duration: AppTokens.chart,
-                                curve: Curves.easeOutCubic,
-                                builder: (context, progress, _) {
-                                  return CustomPaint(
-                                    size: const Size(128, 128),
-                                    painter: _DonutChartPainter(
-                                      items: nonZeroItems,
-                                      total: total,
-                                      progress: progress,
-                                      trackColor:
-                                          colorScheme.surfaceContainerHighest,
-                                    ),
-                                  );
-                                },
-                              ),
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'Allocated',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                  AnimatedCurrencyText(
-                                    value: total,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.3,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                        Text(
+                          'Spending Breakdown',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
                           ),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: nonZeroItems.map((item) {
-                              final pct = (item.amount / total) * 100;
-                              final color = item.color;
-                              return Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
+                        if (!isExpanded)
+                          Text(
+                            total > 0
+                                ? '${nonZeroItems.length} funded categories • Tap to view chart'
+                                : 'Tap any category below to populate chart',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (total > 0) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer
+                            .withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: AnimatedCurrencyText(
+                        value: total,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Icon(
+                    isExpanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: AppTokens.medium,
+            curve: AppTokens.curve,
+            child: !isExpanded
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: total <= 0
+                        ? Container(
+                            key: const ValueKey('empty_chart'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 18,
+                              horizontal: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.surfaceContainerHighest
+                                  .withValues(alpha: 0.4),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.pie_chart_outline_rounded,
+                                  size: 26,
+                                  color: colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.65),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Add amounts to categories below to visualize your monthly distribution.',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : Row(
+                            key: const ValueKey('populated_chart'),
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 116,
+                                height: 116,
+                                child: Stack(
+                                  alignment: Alignment.center,
                                   children: [
-                                    Container(
-                                      width: 9,
-                                      height: 9,
-                                      decoration: BoxDecoration(
-                                        color: color,
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
+                                    TweenAnimationBuilder<double>(
+                                      tween:
+                                          Tween<double>(begin: 0.0, end: 1.0),
+                                      duration: AppTokens.chart,
+                                      curve: Curves.easeOutCubic,
+                                      builder: (context, progress, _) {
+                                        return CustomPaint(
+                                          size: const Size(116, 116),
+                                          painter: _DonutChartPainter(
+                                            items: nonZeroItems,
+                                            total: total,
+                                            progress: progress,
+                                            trackColor: colorScheme
+                                                .surfaceContainerHighest,
+                                          ),
+                                        );
+                                      },
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        item.label,
-                                        style:
-                                            theme.textTheme.bodySmall?.copyWith(
-                                          fontWeight: FontWeight.w600,
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          'ALLOCATED',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0.8,
+                                          ),
                                         ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: color.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        '${pct.toStringAsFixed(0)}%',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: color,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 10,
+                                        const SizedBox(height: 1),
+                                        AnimatedCurrencyText(
+                                          value: total,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.3,
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                              );
-                            }).toList(),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: nonZeroItems.map((item) {
+                                    final pct = (item.amount / total) * 100;
+                                    final color = item.color;
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 3.5,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 8,
+                                            height: 8,
+                                            decoration: BoxDecoration(
+                                              color: color,
+                                              borderRadius:
+                                                  BorderRadius.circular(2.5),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              item.label,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color:
+                                                  color.withValues(alpha: 0.12),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              '${pct.toStringAsFixed(0)}%',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                color: color,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 10,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
-            ),
-          ],
-        ),
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -310,24 +356,26 @@ class RewardComparisonBarChart extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.bar_chart_rounded,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Reward Value Comparison',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.bar_chart_rounded,
+                    size: 17,
+                    color: colorScheme.primary,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Text(
+                    'Reward Value Comparison',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 16),
             for (var i = 0; i < estimates.length; i++) ...[
               _RewardBarRow(
                 label: estimates[i].card.shortName,
@@ -423,14 +471,14 @@ class _RewardBarRow extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         ClipRRect(
           borderRadius: BorderRadius.circular(99),
           child: SizedBox(
-            height: 12,
+            height: 7,
             child: Stack(
               children: [
-                Container(color: trackColor.withValues(alpha: 0.55)),
+                Container(color: trackColor.withValues(alpha: 0.65)),
                 TweenAnimationBuilder<double>(
                   tween: Tween<double>(end: targetRatio),
                   duration: AppTokens.chart,
@@ -440,12 +488,7 @@ class _RewardBarRow extends StatelessWidget {
                       widthFactor: animatedRatio,
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              barColor,
-                              barColor.withValues(alpha: 0.78),
-                            ],
-                          ),
+                          color: barColor,
                           borderRadius: BorderRadius.circular(99),
                         ),
                       ),

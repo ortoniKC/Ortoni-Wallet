@@ -7,13 +7,13 @@ import 'package:intl/intl.dart';
 class AppTokens {
   AppTokens._();
 
-  static const double cardRadius = 20.0;
-  static const double sheetRadius = 26.0;
-  static const double pillRadius = 14.0;
+  static const double cardRadius = 18.0;
+  static const double sheetRadius = 24.0;
+  static const double pillRadius = 12.0;
 
   static const Duration fast = Duration(milliseconds: 200);
-  static const Duration medium = Duration(milliseconds: 360);
-  static const Duration chart = Duration(milliseconds: 550);
+  static const Duration medium = Duration(milliseconds: 340);
+  static const Duration chart = Duration(milliseconds: 520);
 
   static const Curve curve = Curves.easeOutExpo;
 }
@@ -81,27 +81,28 @@ class FintechPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final activeColor = accentColor ?? colorScheme.primary;
 
     final bgColor = selected
-        ? activeColor.withValues(alpha: 0.14)
-        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.45);
+        ? activeColor.withValues(alpha: isDark ? 0.18 : 0.11)
+        : theme.cardTheme.color ?? colorScheme.surface;
     final borderColor = selected
-        ? activeColor.withValues(alpha: 0.7)
-        : colorScheme.outlineVariant.withValues(alpha: 0.45);
+        ? activeColor.withValues(alpha: isDark ? 0.6 : 0.45)
+        : colorScheme.outlineVariant.withValues(alpha: isDark ? 0.55 : 0.75);
     final fgColor = selected ? activeColor : colorScheme.onSurface;
 
     final pill = AnimatedContainer(
       duration: AppTokens.fast,
       curve: AppTokens.curve,
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 9 : 13,
-        vertical: compact ? 4 : 8,
+        horizontal: compact ? 10 : 14,
+        vertical: compact ? 5 : 8,
       ),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: borderColor, width: selected ? 1.3 : 1.0),
+        border: Border.all(color: borderColor, width: selected ? 1.2 : 0.9),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -402,27 +403,33 @@ class FloatingPillNavBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
-        child: Container(
-          height: 60,
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF111827) : Colors.white,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: colorScheme.outlineVariant.withValues(
-                alpha: isDark ? 0.3 : 0.45,
+        padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              height: 58,
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: (isDark ? const Color(0xFF13161C) : Colors.white)
+                    .withValues(alpha: isDark ? 0.88 : 0.9),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: colorScheme.outlineVariant.withValues(
+                    alpha: isDark ? 0.55 : 0.8,
+                  ),
+                  width: 0.9,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.32 : 0.06),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
               ),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.1),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: LayoutBuilder(
+              child: LayoutBuilder(
             builder: (context, constraints) {
               final itemWidth = constraints.maxWidth / _destinations.length;
               return Stack(
@@ -485,7 +492,9 @@ class FloatingPillNavBar extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ),
+    ),
+  );
   }
 }
 
@@ -668,6 +677,10 @@ class FintechBottomSheetFrame extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              Divider(
+                height: 1,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.55),
               ),
               Flexible(child: child),
             ],
