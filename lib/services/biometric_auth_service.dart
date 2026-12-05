@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:local_auth/error_codes.dart' as auth_error;
 import 'package:local_auth/local_auth.dart';
@@ -9,6 +10,7 @@ abstract class BiometricAuthService {
 
 /// Default implementation backed by `local_auth`.
 /// Supports fingerprint / biometrics with automatic device PIN / Pattern fallback.
+/// Automatically bypasses on Web (Chrome) where `local_auth` is unsupported.
 class LocalBiometricAuthService implements BiometricAuthService {
   LocalBiometricAuthService({LocalAuthentication? localAuth})
       : _localAuth = localAuth ?? LocalAuthentication();
@@ -17,6 +19,10 @@ class LocalBiometricAuthService implements BiometricAuthService {
 
   @override
   Future<bool> authenticate() async {
+    if (kIsWeb) {
+      return true;
+    }
+
     try {
       final isSupported = await _localAuth.isDeviceSupported();
       if (!isSupported) {
@@ -40,6 +46,10 @@ class LocalBiometricAuthService implements BiometricAuthService {
         return true;
       }
       return false;
+    } on MissingPluginException {
+      return true;
+    } on UnimplementedError {
+      return true;
     }
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/credit_card_models.dart';
 import '../services/expense_storage_service.dart';
 import '../services/reward_calculator_service.dart';
+import '../utils/amount_expression.dart';
 import '../widgets/expense_charts.dart';
 import '../widgets/fintech_ui.dart';
 
@@ -68,7 +69,7 @@ class _RewardsTabState extends State<RewardsTab> {
     super.dispose();
   }
 
-  double get _spendAmount => double.tryParse(_amountController.text) ?? 0.0;
+  double get _spendAmount => evaluateAmountExpression(_amountController.text);
 
   Future<void> _openMerchantPicker() async {
     HapticFeedback.lightImpact();
@@ -139,16 +140,20 @@ class _RewardsTabState extends State<RewardsTab> {
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.3,
                     ),
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: TextInputType.text,
                     inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'^\d*\.?\d{0,2}'),
-                      ),
+                      FilteringTextInputFormatter.allow(RegExp(r'[\d.+\-]')),
                     ],
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       prefixText: '₹ ',
-                      hintText: 'Enter spend amount',
+                      hintText: 'Enter spend amount (e.g. 5000+2000)',
+                      suffixText: hasAmountOperator(_amountController.text)
+                          ? '= ₹${_spendAmount.toStringAsFixed(0)}'
+                          : null,
+                      suffixStyle: theme.textTheme.titleSmall?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),

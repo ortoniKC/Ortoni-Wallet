@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:save_on_expense/services/biometric_auth_service.dart';
-import 'package:save_on_expense/widgets/app_lock_gate.dart';
+import 'package:ortoni_wallet/services/biometric_auth_service.dart';
+import 'package:ortoni_wallet/widgets/app_lock_gate.dart';
 
 class _ToggleAuthService implements BiometricAuthService {
   _ToggleAuthService({this.shouldSucceed = true});

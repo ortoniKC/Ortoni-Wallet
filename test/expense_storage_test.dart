@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:save_on_expense/models/credit_card_models.dart';
-import 'package:save_on_expense/models/expense_models.dart';
-import 'package:save_on_expense/services/expense_storage_service.dart';
+import 'package:ortoni_wallet/models/credit_card_models.dart';
+import 'package:ortoni_wallet/models/expense_models.dart';
+import 'package:ortoni_wallet/services/expense_storage_service.dart';
 
 void main() {
   setUp(() {

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:save_on_expense/main.dart';
-import 'package:save_on_expense/services/biometric_auth_service.dart';
-import 'package:save_on_expense/services/expense_storage_service.dart';
+import 'package:ortoni_wallet/main.dart';
+import 'package:ortoni_wallet/services/biometric_auth_service.dart';
+import 'package:ortoni_wallet/services/expense_storage_service.dart';
 
 class _AlwaysPassAuthService implements BiometricAuthService {
   @override
@@ -301,5 +301,55 @@ void main() {
     expect(find.text('Auto'), findsOneWidget);
     expect(find.text('Light'), findsOneWidget);
     expect(find.text('Dark'), findsOneWidget);
+  });
+
+  testWidgets('Supports + and - inline calculations in category and subcategory inputs',
+      (WidgetTester tester) async {
+    final storage = ExpenseStorageService();
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    // Test single category (Health & Insurance) with 5000+2000
+    await _scrollTo(tester, find.byKey(const Key('health_insurance_row_tap')));
+    await tester.tap(find.byKey(const Key('health_insurance_row_tap')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('amount_health_insurance')),
+      '5000+2000',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('= ₹7,000'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sub_dialog_save')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('amount_display_health_insurance')),
+        matching: find.text('₹7,000'),
+      ),
+      findsOneWidget,
+    );
+
+    // Test subcategory (Savings -> MF) with 10000-2500
+    await _scrollTo(tester, find.byKey(const Key('savings_row_tap')));
+    await tester.tap(find.byKey(const Key('savings_row_tap')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('savings_sub_mf')),
+      '10000-2500',
+    );
+    await tester.tap(find.byKey(const Key('sub_dialog_save')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('amount_display_savings')),
+        matching: find.text('₹7,500'),
+      ),
+      findsOneWidget,
+    );
   });
 }

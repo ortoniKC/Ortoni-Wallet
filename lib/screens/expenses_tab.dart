@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense_models.dart';
 import '../services/expense_storage_service.dart';
+import '../utils/amount_expression.dart';
 import '../widgets/expense_charts.dart';
 import '../widgets/fintech_ui.dart';
 
@@ -428,12 +429,9 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       fontWeight: FontWeight.w700,
                     ),
                     cursorColor: Colors.white,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: TextInputType.text,
                     inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'^\d*\.?\d{0,2}'),
-                      ),
+                      FilteringTextInputFormatter.allow(RegExp(r'[\d.+\-]')),
                     ],
                     decoration: InputDecoration(
                       filled: false,
@@ -447,13 +445,20 @@ class _ExpensesTabState extends State<ExpensesTab> {
                         color: Colors.white.withValues(alpha: 0.85),
                         fontWeight: FontWeight.w600,
                       ),
+                      suffixText: hasAmountOperator(_salaryController.text)
+                          ? ' = ${_currencyFormat.format(evaluateAmountExpression(_salaryController.text))}'
+                          : null,
+                      suffixStyle: theme.textTheme.labelMedium?.copyWith(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontWeight: FontWeight.w700,
+                      ),
                       hintText: '0',
                       hintStyle: TextStyle(
                         color: Colors.white.withValues(alpha: 0.5),
                       ),
                     ),
                     onChanged: (value) {
-                      final parsed = double.tryParse(value) ?? 0.0;
+                      final parsed = evaluateAmountExpression(value);
                       _saveRecord(_record.copyWith(salary: parsed));
                     },
                   ),
@@ -590,11 +595,11 @@ class _ExpensesTabState extends State<ExpensesTab> {
                           ),
                         ),
                         if (hasSubcategories) ...[
-                          const SizedBox(width: 6),
-                          const FintechPill(
-                            label: 'Split',
-                            compact: true,
-                            selected: true,
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         ],
                       ],
@@ -732,19 +737,34 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
 
   double get _total {
     if (!_hasSubcategories) {
-      return double.tryParse(_singleController.text) ?? 0.0;
+      return evaluateAmountExpression(_singleController.text);
     }
     return _subControllers.values.fold(
       0.0,
-      (sum, c) => sum + (double.tryParse(c.text) ?? 0.0),
+      (sum, c) => sum + evaluateAmountExpression(c.text),
     );
   }
 
   void _addQuickAmount(int delta) {
     HapticFeedback.lightImpact();
-    final current = double.tryParse(_singleController.text) ?? 0.0;
+    final current = evaluateAmountExpression(_singleController.text);
     final next = current + delta;
     _singleController.text = next.toStringAsFixed(0);
+    setState(() {});
+  }
+
+  void _appendOperator(String op) {
+    HapticFeedback.selectionClick();
+    final text = _singleController.text;
+    if (text.isEmpty) return;
+    if (text.endsWith('+') || text.endsWith('-')) {
+      _singleController.text = '${text.substring(0, text.length - 1)}$op';
+    } else {
+      _singleController.text = '$text$op';
+    }
+    _singleController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _singleController.text.length),
+    );
     setState(() {});
   }
 
@@ -785,26 +805,43 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: TextInputType.text,
                 inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                  FilteringTextInputFormatter.allow(RegExp(r'[\d.+\-]')),
                 ],
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   prefixText: '₹ ',
-                  hintText: '0',
+                  hintText: '0 (e.g. 5000+2000)',
+                  suffixText: hasAmountOperator(_singleController.text)
+                      ? '= ${widget.currencyFormat.format(_total)}'
+                      : null,
+                  suffixStyle: theme.textTheme.titleMedium?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
-                children: [500, 1000, 5000].map((amt) {
-                  return FintechPill(
-                    label: '+₹$amt',
-                    onTap: () => _addQuickAmount(amt),
-                  );
-                }).toList(),
+                runSpacing: 8,
+                children: [
+                  FintechPill(
+                    label: '+',
+                    onTap: () => _appendOperator('+'),
+                  ),
+                  FintechPill(
+                    label: '−',
+                    onTap: () => _appendOperator('-'),
+                  ),
+                  ...[500, 1000, 5000].map((amt) {
+                    return FintechPill(
+                      label: '+₹$amt',
+                      onTap: () => _addQuickAmount(amt),
+                    );
+                  }),
+                ],
               ),
             ] else ...[
               Flexible(
@@ -834,13 +871,10 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                                       '${widget.item.categoryId}_sub_${sub.id}'),
                                   controller: _subControllers[sub.id],
                                   textAlign: TextAlign.end,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
+                                  keyboardType: TextInputType.text,
                                   inputFormatters: [
                                     FilteringTextInputFormatter.allow(
-                                      RegExp(r'^\d*\.?\d{0,2}'),
+                                      RegExp(r'[\d.+\-]'),
                                     ),
                                   ],
                                   decoration: const InputDecoration(
@@ -896,7 +930,7 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                 }
                 final map = <String, double>{};
                 for (final entry in _subControllers.entries) {
-                  final val = double.tryParse(entry.value.text) ?? 0.0;
+                  final val = evaluateAmountExpression(entry.value.text);
                   if (val > 0) map[entry.key] = val;
                 }
                 final total = map.values.fold(0.0, (sum, v) => sum + v);

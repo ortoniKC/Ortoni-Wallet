@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:save_on_expense/models/credit_card_models.dart';
-import 'package:save_on_expense/services/ai_card_prompt_service.dart';
-import 'package:save_on_expense/services/reward_calculator_service.dart';
+import 'package:ortoni_wallet/models/credit_card_models.dart';
+import 'package:ortoni_wallet/services/ai_card_prompt_service.dart';
+import 'package:ortoni_wallet/services/reward_calculator_service.dart';
 
 void main() {
   const calculator = RewardCalculatorService();

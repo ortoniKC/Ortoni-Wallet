@@ -1,6 +1,6 @@
 {
-    "name": "save_on_expense",
-    "short_name": "save_on_expense",
+    "name": "ortoni_wallet",
+    "short_name": "ortoni_wallet",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
