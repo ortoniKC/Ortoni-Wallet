@@ -492,7 +492,10 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       fontWeight: FontWeight.w700,
                     ),
                     cursorColor: const Color(0xFF5EEAD4),
-                    keyboardType: TextInputType.text,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'[\d.+\-]')),
                     ],
@@ -791,13 +794,26 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
   late final TextEditingController _singleController;
   late final Map<String, TextEditingController> _subControllers;
   late bool _isChecked;
+  String? _focusedSubId;
 
   bool get _hasSubcategories => widget.item.subcategories.isNotEmpty;
+
+  TextEditingController? get _activeController {
+    if (!_hasSubcategories) return _singleController;
+    final id = _focusedSubId ??
+        (widget.item.subcategories.isNotEmpty
+            ? widget.item.subcategories.first.id
+            : null);
+    return id != null ? _subControllers[id] : null;
+  }
 
   @override
   void initState() {
     super.initState();
     _isChecked = widget.item.isChecked;
+    if (_hasSubcategories) {
+      _focusedSubId = widget.item.subcategories.first.id;
+    }
     _singleController = TextEditingController(
       text: widget.item.amount > 0
           ? widget.item.amount.toStringAsFixed(0)
@@ -833,24 +849,31 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
   }
 
   void _addQuickAmount(int delta) {
+    final controller = _activeController;
+    if (controller == null) return;
     HapticFeedback.lightImpact();
-    final current = evaluateAmountExpression(_singleController.text);
+    final current = evaluateAmountExpression(controller.text);
     final next = current + delta;
-    _singleController.text = next.toStringAsFixed(0);
+    controller.text = next.toStringAsFixed(0);
+    controller.selection = TextSelection.fromPosition(
+      TextPosition(offset: controller.text.length),
+    );
     setState(() {});
   }
 
   void _appendOperator(String op) {
+    final controller = _activeController;
+    if (controller == null) return;
     HapticFeedback.selectionClick();
-    final text = _singleController.text;
+    final text = controller.text;
     if (text.isEmpty) return;
     if (text.endsWith('+') || text.endsWith('-')) {
-      _singleController.text = '${text.substring(0, text.length - 1)}$op';
+      controller.text = '${text.substring(0, text.length - 1)}$op';
     } else {
-      _singleController.text = '$text$op';
+      controller.text = '$text$op';
     }
-    _singleController.selection = TextSelection.fromPosition(
-      TextPosition(offset: _singleController.text.length),
+    controller.selection = TextSelection.fromPosition(
+      TextPosition(offset: controller.text.length),
     );
     setState(() {});
   }
@@ -957,8 +980,12 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                                   key: Key(
                                       '${widget.item.categoryId}_sub_${sub.id}'),
                                   controller: _subControllers[sub.id],
+                                  onTap: () => _focusedSubId = sub.id,
                                   textAlign: TextAlign.end,
-                                  keyboardType: TextInputType.text,
+                                  keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
                                   inputFormatters: [
                                     FilteringTextInputFormatter.allow(
                                       RegExp(r'[\d.+\-]'),
@@ -973,7 +1000,10 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                                       vertical: 10,
                                     ),
                                   ),
-                                  onChanged: (_) => setState(() {}),
+                                  onChanged: (_) {
+                                    _focusedSubId = sub.id;
+                                    setState(() {});
+                                  },
                                 ),
                               ),
                             ],
@@ -983,6 +1013,28 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                   ),
                 ),
               ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FintechPill(
+                    label: '+',
+                    onTap: () => _appendOperator('+'),
+                  ),
+                  FintechPill(
+                    label: '−',
+                    onTap: () => _appendOperator('-'),
+                  ),
+                  ...[500, 1000, 5000].map((amt) {
+                    return FintechPill(
+                      label: '+₹$amt',
+                      onTap: () => _addQuickAmount(amt),
+                    );
+                  }),
+                ],
+              ),
+              const SizedBox(height: 10),
               const Divider(),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,

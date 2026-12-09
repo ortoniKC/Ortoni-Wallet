@@ -141,7 +141,10 @@ class _RewardsTabState extends State<RewardsTab> {
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.3,
                     ),
-                    keyboardType: TextInputType.text,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'[\d.+\-]')),
                     ],

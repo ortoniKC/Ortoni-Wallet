@@ -554,7 +554,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    expect(find.text('1 / 8 done'), findsOneWidget);
+    expect(find.text('1 / 7 done'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('checklist_filter_pill')));
     await tester.pumpAndSettle();
