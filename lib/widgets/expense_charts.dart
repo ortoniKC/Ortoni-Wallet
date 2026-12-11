@@ -9,9 +9,11 @@ class ExpenseBreakdownDonutChart extends StatefulWidget {
   const ExpenseBreakdownDonutChart({
     super.key,
     required this.record,
+    this.hideAmounts = false,
   });
 
   final MonthlyExpenseRecord record;
+  final bool hideAmounts;
 
   @override
   State<ExpenseBreakdownDonutChart> createState() =>
@@ -85,13 +87,21 @@ class _ExpenseBreakdownDonutChartState
                             .withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(999),
                       ),
-                      child: AnimatedCurrencyText(
-                        value: total,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      child: widget.hideAmounts
+                          ? Text(
+                              '₹ •••••',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            )
+                          : AnimatedCurrencyText(
+                              value: total,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                     ),
                     const SizedBox(width: 6),
                   ],
@@ -187,14 +197,24 @@ class _ExpenseBreakdownDonutChartState
                                           ),
                                         ),
                                         const SizedBox(height: 1),
-                                        AnimatedCurrencyText(
-                                          value: total,
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: -0.3,
+                                        if (widget.hideAmounts)
+                                          Text(
+                                            '₹ ••••',
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          )
+                                        else
+                                          AnimatedCurrencyText(
+                                            value: total,
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.3,
+                                            ),
                                           ),
-                                        ),
                                       ],
                                     ),
                                   ],

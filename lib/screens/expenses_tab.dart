@@ -164,6 +164,21 @@ class _ExpensesTabState extends State<ExpensesTab> {
     );
   }
 
+  Future<void> _openAdditionalIncomeSheet() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.lightImpact();
+    final result = await showModalBottomSheet<Map<String, double>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _AdditionalIncomeSheet(
+        sources: _record.additionalIncomeSources,
+      ),
+    );
+    if (!mounted || result == null) return;
+    await _saveRecord(_record.copyWith(additionalIncomeSources: result));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -298,7 +313,10 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       const SizedBox(height: 14),
 
                       // Animated Category Breakdown Donut Chart
-                      ExpenseBreakdownDonutChart(record: _record),
+                      ExpenseBreakdownDonutChart(
+                        record: _record,
+                        hideAmounts: _hideSummary,
+                      ),
                       const SizedBox(height: 20),
 
                       // Checklist Header + Quick Pending Filter
@@ -585,6 +603,65 @@ class _ExpensesTabState extends State<ExpensesTab> {
             ),
           ),
 
+          const SizedBox(height: 10),
+
+          // Additional Income Row (Stock Profit, Dividend, Bonus, etc.)
+          InkWell(
+            key: const Key('additional_income_row'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: _openAdditionalIncomeSheet,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  width: 0.9,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.trending_up_rounded,
+                    size: 17,
+                    color: const Color(0xFF5EEAD4).withValues(alpha: 0.9),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'Additional Income',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white.withValues(alpha: 0.82),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    _hideSummary
+                        ? '+₹ ••••'
+                        : (_record.totalAdditionalIncome > 0
+                            ? '+${_currencyFormat.format(_record.totalAdditionalIncome)}'
+                            : '+ Add'),
+                    key: const Key('additional_income_display'),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: _record.totalAdditionalIncome > 0
+                          ? const Color(0xFF5EEAD4)
+                          : Colors.white.withValues(alpha: 0.65),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 17,
+                    color: Colors.white.withValues(alpha: 0.55),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           const SizedBox(height: 16),
 
           // Stats Row
@@ -646,8 +723,9 @@ class _ExpensesTabState extends State<ExpensesTab> {
       if (item.subAmounts.isNotEmpty) {
         subtitleText = subcategories
             .where((s) => (item.subAmounts[s.id] ?? 0) > 0)
-            .map((s) =>
-                '${s.label}: ${_currencyFormat.format(item.subAmounts[s.id])}')
+            .map((s) => _hideSummary
+                ? '${s.label}: ₹ ••••'
+                : '${s.label}: ${_currencyFormat.format(item.subAmounts[s.id])}')
             .join(' • ');
       } else {
         subtitleText =
@@ -655,7 +733,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
       }
     }
 
-    final denominator = math.max(_record.totalAllocated, _record.salary);
+    final denominator = math.max(_record.totalAllocated, _record.totalIncome);
     final shareRatio =
         denominator > 0 ? (item.amount / denominator).clamp(0.0, 1.0) : 0.0;
 
@@ -770,16 +848,28 @@ class _ExpensesTabState extends State<ExpensesTab> {
                           .withValues(alpha: 0.5),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: AnimatedCurrencyText(
-                  key: Key('amount_display_${item.categoryId}'),
-                  value: item.amount,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: item.amount > 0
-                        ? colorScheme.onSurface
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                ),
+                child: _hideSummary
+                    ? Text(
+                        '₹ ••••',
+                        key: Key('amount_display_${item.categoryId}'),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.0,
+                          color: item.amount > 0
+                              ? colorScheme.onSurface
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    : AnimatedCurrencyText(
+                        key: Key('amount_display_${item.categoryId}'),
+                        value: item.amount,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: item.amount > 0
+                              ? colorScheme.onSurface
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
               ),
             ],
           ),
@@ -1265,6 +1355,223 @@ class _MonthYearPickerSheetState extends State<_MonthYearPickerSheet> {
                 onPressed: () => Navigator.of(context).pop((_year, _month)),
                 child: const Text('Apply'),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet for entering additional monthly income sources (Stock Profit, Dividend, Bonus, etc.).
+class _AdditionalIncomeSheet extends StatefulWidget {
+  const _AdditionalIncomeSheet({required this.sources});
+
+  final Map<String, double> sources;
+
+  @override
+  State<_AdditionalIncomeSheet> createState() => _AdditionalIncomeSheetState();
+}
+
+class _AdditionalIncomeSheetState extends State<_AdditionalIncomeSheet> {
+  late final Map<String, TextEditingController> _controllers;
+  String _focusedId = defaultAdditionalIncomeSubcategories.first.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _controllers = {
+      for (final sub in defaultAdditionalIncomeSubcategories)
+        sub.id: TextEditingController(
+          text: (widget.sources[sub.id] ?? 0) > 0
+              ? widget.sources[sub.id]!.toStringAsFixed(0)
+              : '',
+        ),
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  double get _total => _controllers.values.fold(
+        0.0,
+        (sum, c) => sum + evaluateAmountExpression(c.text),
+      );
+
+  void _addQuickAmount(int delta) {
+    final controller = _controllers[_focusedId];
+    if (controller == null) return;
+    HapticFeedback.lightImpact();
+    final next = evaluateAmountExpression(controller.text) + delta;
+    controller.text = next.toStringAsFixed(0);
+    controller.selection = TextSelection.fromPosition(
+      TextPosition(offset: controller.text.length),
+    );
+    setState(() {});
+  }
+
+  void _appendOperator(String op) {
+    final controller = _controllers[_focusedId];
+    if (controller == null) return;
+    HapticFeedback.selectionClick();
+    final text = controller.text;
+    if (text.isEmpty) return;
+    if (text.endsWith('+') || text.endsWith('-')) {
+      controller.text = '${text.substring(0, text.length - 1)}$op';
+    } else {
+      controller.text = '$text$op';
+    }
+    controller.selection = TextSelection.fromPosition(
+      TextPosition(offset: controller.text.length),
+    );
+    setState(() {});
+  }
+
+  void _clearAll() {
+    HapticFeedback.lightImpact();
+    for (final c in _controllers.values) {
+      c.clear();
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return FintechBottomSheetFrame(
+      title: 'Additional Income',
+      subtitle: 'Added to Monthly Salary (Stock Profit, Dividend, Bonus, etc.)',
+      trailing: TextButton(
+        onPressed: _clearAll,
+        child: const Text('Clear ₹0'),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final sub in defaultAdditionalIncomeSubcategories)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                sub.label,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 4,
+                              child: TextField(
+                                key: Key('income_sub_${sub.id}'),
+                                controller: _controllers[sub.id],
+                                onTap: () => _focusedId = sub.id,
+                                textAlign: TextAlign.end,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                  signed: true,
+                                ),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp(r'[\d.+\-]'),
+                                  ),
+                                ],
+                                decoration: const InputDecoration(
+                                  prefixText: '₹',
+                                  hintText: '0',
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                onChanged: (_) {
+                                  _focusedId = sub.id;
+                                  setState(() {});
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FintechPill(
+                  label: '+',
+                  onTap: () => _appendOperator('+'),
+                ),
+                FintechPill(
+                  label: '−',
+                  onTap: () => _appendOperator('-'),
+                ),
+                ...[500, 1000, 5000].map((amt) {
+                  return FintechPill(
+                    label: '+₹$amt',
+                    onTap: () => _addQuickAmount(amt),
+                  );
+                }),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Divider(),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Total Additional Income',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                AnimatedCurrencyText(
+                  value: _total,
+                  prefix: '+',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              key: const Key('additional_income_save'),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                final map = <String, double>{};
+                for (final entry in _controllers.entries) {
+                  final val = evaluateAmountExpression(entry.value.text);
+                  if (val > 0) map[entry.key] = val;
+                }
+                Navigator.of(context).pop(map);
+              },
+              child: const Text('Save'),
             ),
           ],
         ),

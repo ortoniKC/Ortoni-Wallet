@@ -592,4 +592,34 @@ void main() {
 
     expect(find.byKey(const Key('hidden_balance_text')), findsNothing);
   });
+
+  testWidgets('Additional Income subcategories add to salary in summary',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('salary_input')), '50000');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('additional_income_row')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('income_sub_stock_profit')),
+      '10000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('income_sub_dividend')),
+      '2500',
+    );
+    await tester.tap(find.byKey(const Key('additional_income_save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('+₹12,500'), findsOneWidget);
+    // Remaining balance should reflect 50000 + 12500 = 62500.
+    expect(find.text('₹62,500'), findsOneWidget);
+  });
 }

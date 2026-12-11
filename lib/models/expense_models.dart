@@ -416,18 +416,29 @@ class CategoryExpenseItem {
   }
 }
 
+/// Default subcategories for additional monthly income sources.
+const List<({String id, String label})> defaultAdditionalIncomeSubcategories = [
+  (id: 'stock_profit', label: 'Stock Profit'),
+  (id: 'dividend', label: 'Dividend'),
+  (id: 'bonus', label: 'Bonus'),
+  (id: 'freelance', label: 'Freelance'),
+  (id: 'other_income', label: 'Other'),
+];
+
 /// Complete monthly salary & category checklist snapshot for a specific month/year.
 class MonthlyExpenseRecord {
   MonthlyExpenseRecord({
     required this.year,
     required this.month,
     this.salary = 0,
+    this.additionalIncomeSources = const {},
     List<CategoryExpenseItem>? items,
   }) : items = items ?? _defaultItems();
 
   final int year;
   final int month;
   final double salary;
+  final Map<String, double> additionalIncomeSources;
   final List<CategoryExpenseItem> items;
 
   static List<CategoryExpenseItem> _defaultItems() {
@@ -439,6 +450,13 @@ class MonthlyExpenseRecord {
   /// Storage key formatted as `YYYY-MM`.
   String get monthKey => '$year-${month.toString().padLeft(2, '0')}';
 
+  /// Total additional income (stock profit, dividend, bonus, etc.).
+  double get totalAdditionalIncome =>
+      additionalIncomeSources.values.fold(0.0, (sum, v) => sum + v);
+
+  /// Combined monthly income: base salary + additional income.
+  double get totalIncome => salary + totalAdditionalIncome;
+
   /// Total amount entered across all categories.
   double get totalAllocated =>
       items.fold(0.0, (sum, item) => sum + item.amount);
@@ -448,28 +466,31 @@ class MonthlyExpenseRecord {
       .where((item) => item.isChecked)
       .fold(0.0, (sum, item) => sum + item.amount);
 
-  /// Remaining salary after all allocated category expenses.
-  double get remainingBalance => salary - totalAllocated;
+  /// Remaining income after all allocated category expenses.
+  double get remainingBalance => totalIncome - totalAllocated;
 
   /// Count of checked items in the checklist.
   int get checkedCount => items.where((item) => item.isChecked).length;
 
-  /// Ratio of allocated expenses to salary (clamped 0.0 to 1.0 for progress bar).
+  /// Ratio of allocated expenses to total income (clamped 0.0 to 1.0 for progress bar).
   double get utilizationRatio {
-    if (salary <= 0) return totalAllocated > 0 ? 1.0 : 0.0;
-    return (totalAllocated / salary).clamp(0.0, 1.0);
+    if (totalIncome <= 0) return totalAllocated > 0 ? 1.0 : 0.0;
+    return (totalAllocated / totalIncome).clamp(0.0, 1.0);
   }
 
   MonthlyExpenseRecord copyWith({
     int? year,
     int? month,
     double? salary,
+    Map<String, double>? additionalIncomeSources,
     List<CategoryExpenseItem>? items,
   }) {
     return MonthlyExpenseRecord(
       year: year ?? this.year,
       month: month ?? this.month,
       salary: salary ?? this.salary,
+      additionalIncomeSources:
+          additionalIncomeSources ?? this.additionalIncomeSources,
       items: items ?? this.items,
     );
   }
@@ -485,6 +506,8 @@ class MonthlyExpenseRecord {
         'year': year,
         'month': month,
         'salary': salary,
+        if (additionalIncomeSources.isNotEmpty)
+          'additionalIncomeSources': additionalIncomeSources,
         'items': items.map((i) => i.toJson()).toList(),
       };
 
@@ -496,6 +519,12 @@ class MonthlyExpenseRecord {
     final parsedItems = rawItems
         .map((raw) => CategoryExpenseItem.fromJson(raw as Map<String, dynamic>))
         .toList();
+
+    final rawAdditional =
+        (json['additionalIncomeSources'] as Map<String, dynamic>?) ?? const {};
+    final parsedAdditional = rawAdditional.map(
+      (k, v) => MapEntry(k, (v as num?)?.toDouble() ?? 0.0),
+    );
 
     // If a record has items, preserve its historical snapshot;
     // if empty (corrupted/legacy), populate from templateFallback.
@@ -509,6 +538,7 @@ class MonthlyExpenseRecord {
       year: (json['year'] as num).toInt(),
       month: (json['month'] as num).toInt(),
       salary: (json['salary'] as num?)?.toDouble() ?? 0.0,
+      additionalIncomeSources: parsedAdditional,
       items: normalizedItems,
     );
   }
