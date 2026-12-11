@@ -60,16 +60,24 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
-  Future<void> _saveTemplate(List<CategoryConfig> next) async {
+  Future<void> _saveTemplate(
+    List<CategoryConfig> next, {
+    bool isAddition = false,
+  }) async {
     setState(() => _template = next);
     await widget.storageService.saveExpenseTemplate(next);
-    widget.onChanged();
     final refDate = widget.initialDate ?? DateTime.now();
+    await widget.storageService.syncTemplateAdditionsToMonth(
+      refDate.year,
+      refDate.month,
+      next,
+    );
+    widget.onChanged();
     final currentMonthSaved = await widget.storageService.hasSavedMonth(
       refDate.year,
       refDate.month,
     );
-    if (!mounted || !currentMonthSaved) return;
+    if (!mounted || !currentMonthSaved || isAddition) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -97,12 +105,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
     final next = List<CategoryConfig>.from(_template);
     final idx = next.indexWhere((c) => c.id == saved.id);
+    final isAddition = idx < 0;
     if (idx >= 0) {
       next[idx] = saved;
     } else {
       next.add(saved);
     }
-    await _saveTemplate(next);
+    await _saveTemplate(next, isAddition: isAddition);
   }
 
   Future<void> _openAiCardImporter() async {

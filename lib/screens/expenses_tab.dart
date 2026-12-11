@@ -31,6 +31,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
   DateTime? _carriedFromDate;
   bool _isLoading = true;
   bool _pendingOnly = false;
+  bool _hideSummary = false;
 
   final TextEditingController _salaryController = TextEditingController();
   final NumberFormat _currencyFormat = NumberFormat.currency(
@@ -47,6 +48,13 @@ class _ExpensesTabState extends State<ExpensesTab> {
     _selectedMonth = now.month;
     _record = MonthlyExpenseRecord(year: _selectedYear, month: _selectedMonth);
     _loadSelectedMonth();
+    _loadHideSummary();
+  }
+
+  Future<void> _loadHideSummary() async {
+    final hidden = await widget.storageService.loadHideSummary();
+    if (!mounted) return;
+    setState(() => _hideSummary = hidden);
   }
 
   @override
@@ -413,44 +421,87 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   fontSize: 10.5,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                decoration: BoxDecoration(
-                  color: (isOverBudget
-                          ? const Color(0xFFF43F5E)
-                          : const Color(0xFF5EEAD4))
-                      .withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: (isOverBudget
-                            ? const Color(0xFFF43F5E)
-                            : const Color(0xFF5EEAD4))
-                        .withValues(alpha: 0.35),
-                    width: 0.8,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: (isOverBudget
+                              ? const Color(0xFFF43F5E)
+                              : const Color(0xFF5EEAD4))
+                          .withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: (isOverBudget
+                                ? const Color(0xFFF43F5E)
+                                : const Color(0xFF5EEAD4))
+                            .withValues(alpha: 0.35),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      _hideSummary
+                          ? '••% used'
+                          : '${(_record.utilizationRatio * 100).toStringAsFixed(0)}% used',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: isOverBudget
+                            ? const Color(0xFFFDA4AF)
+                            : const Color(0xFF5EEAD4),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                      ),
+                    ),
                   ),
-                ),
-                child: Text(
-                  '${(_record.utilizationRatio * 100).toStringAsFixed(0)}% used',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: isOverBudget
-                        ? const Color(0xFFFDA4AF)
-                        : const Color(0xFF5EEAD4),
-                    fontWeight: FontWeight.w700,
-                    fontSize: 11,
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const Key('toggle_summary_privacy_btn'),
+                    tooltip: _hideSummary ? 'Show summary' : 'Hide summary',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      final next = !_hideSummary;
+                      setState(() => _hideSummary = next);
+                      widget.storageService.saveHideSummary(next);
+                    },
+                    icon: Icon(
+                      _hideSummary
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                      color: Colors.white.withValues(alpha: 0.78),
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: 6),
-          AnimatedCurrencyText(
-            value: remaining.abs(),
-            style: theme.textTheme.headlineLarge?.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1.0,
+          if (_hideSummary)
+            Text(
+              '₹ •••••',
+              key: const Key('hidden_balance_text'),
+              style: theme.textTheme.headlineLarge?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.5,
+              ),
+            )
+          else
+            AnimatedCurrencyText(
+              value: remaining.abs(),
+              style: theme.textTheme.headlineLarge?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -1.0,
+              ),
             ),
-          ),
           const SizedBox(height: 16),
 
           // Editorial Salary Input Row
@@ -484,6 +535,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   child: TextField(
                     key: const Key('salary_input'),
                     controller: _salaryController,
+                    obscureText: _hideSummary,
                     onTapOutside: (_) =>
                         FocusManager.instance.primaryFocus?.unfocus(),
                     textAlign: TextAlign.end,
@@ -542,6 +594,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                 child: _HeroStatPill(
                   label: 'Total Expenses',
                   value: _record.totalAllocated,
+                  hidden: _hideSummary,
                 ),
               ),
               const SizedBox(width: 10),
@@ -549,6 +602,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                 child: _HeroStatPill(
                   label: 'Checked Paid',
                   value: _record.totalChecked,
+                  hidden: _hideSummary,
                 ),
               ),
             ],
@@ -739,10 +793,12 @@ class _HeroStatPill extends StatelessWidget {
   const _HeroStatPill({
     required this.label,
     required this.value,
+    this.hidden = false,
   });
 
   final String label;
   final double value;
+  final bool hidden;
 
   @override
   Widget build(BuildContext context) {
@@ -763,13 +819,23 @@ class _HeroStatPill extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 3),
-          AnimatedCurrencyText(
-            value: value,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
+          if (hidden)
+            Text(
+              '₹ ••••',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            )
+          else
+            AnimatedCurrencyText(
+              value: value,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
         ],
       ),
     );

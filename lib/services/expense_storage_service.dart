@@ -144,6 +144,7 @@ class ExpenseStorageService {
   static const String _themeModeKey = 'app_theme_mode';
   static const String _templateKey = 'expense_category_template';
   static const String _cardsKey = 'user_credit_cards';
+  static const String _hideSummaryKey = 'hide_summary_amounts';
 
   Future<List<CategoryConfig>> loadExpenseTemplate() async {
     final prefs = await SharedPreferences.getInstance();
@@ -232,6 +233,57 @@ class ExpenseStorageService {
     final targetKey = '$year-${month.toString().padLeft(2, '0')}';
     final raw = prefs.getString('$_recordPrefix$targetKey');
     return raw != null && raw.isNotEmpty;
+  }
+
+  /// Appends any newly added categories (and subcategories) from [template]
+  /// into an already-saved [year]-[month] snapshot without altering existing
+  /// amounts, checked states, or past months.
+  Future<void> syncTemplateAdditionsToMonth(
+    int year,
+    int month,
+    List<CategoryConfig> template,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final targetKey = '$year-${month.toString().padLeft(2, '0')}';
+    final raw = prefs.getString('$_recordPrefix$targetKey');
+    if (raw == null || raw.isEmpty) return;
+
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final record = MonthlyExpenseRecord.fromJson(
+        decoded,
+        templateFallback: template,
+      );
+
+      final existingById = {for (final i in record.items) i.categoryId: i};
+      var changed = false;
+      final updatedItems = List<CategoryExpenseItem>.from(record.items);
+
+      for (final config in template) {
+        final existing = existingById[config.id];
+        if (existing == null) {
+          updatedItems.add(CategoryExpenseItem.fromConfig(config));
+          changed = true;
+        } else if (config.subcategories.length >
+            existing.subcategories.length) {
+          final existingSubIds =
+              existing.subcategories.map((s) => s.id).toSet();
+          if (config.subcategories.any((s) => !existingSubIds.contains(s.id))) {
+            final idx =
+                updatedItems.indexWhere((i) => i.categoryId == config.id);
+            updatedItems[idx] =
+                existing.copyWith(subcategories: config.subcategories);
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        await saveMonthRecord(record.copyWith(items: updatedItems));
+      }
+    } catch (_) {
+      // Ignore corrupted snapshot.
+    }
   }
 
   Future<LoadMonthResult> loadMonthWithCarryForward(
@@ -444,6 +496,16 @@ class ExpenseStorageService {
       ThemeMode.system => 'system',
     };
     await prefs.setString(_themeModeKey, value);
+  }
+
+  Future<bool> loadHideSummary() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_hideSummaryKey) ?? false;
+  }
+
+  Future<void> saveHideSummary(bool hide) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_hideSummaryKey, hide);
   }
 
   /// Exports all historical monthly records, expense category template,

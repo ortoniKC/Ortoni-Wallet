@@ -562,4 +562,34 @@ void main() {
     expect(find.text('Pending'), findsOneWidget);
     expect(find.byKey(const Key('health_insurance_row_tap')), findsNothing);
   });
+
+  testWidgets('Eye icon toggles summary amounts visibility',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('salary_input')), '60000');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('hidden_balance_text')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('toggle_summary_privacy_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('hidden_balance_text')), findsOneWidget);
+    expect(find.text('••% used'), findsOneWidget);
+
+    // Re-mount app and verify hidden state is persisted.
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hidden_balance_text')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('toggle_summary_privacy_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('hidden_balance_text')), findsNothing);
+  });
 }

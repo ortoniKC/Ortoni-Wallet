@@ -318,5 +318,47 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+        'syncTemplateAdditionsToMonth adds new category to saved current month and following month',
+        () async {
+      final storage = ExpenseStorageService();
+      final baseTemplate = defaultExpenseTemplate();
+
+      // Save current month (2026-11) with salary and first item checked.
+      await storage.saveMonthRecord(
+        MonthlyExpenseRecord(
+          year: 2026,
+          month: 11,
+          salary: 75000,
+          items: [
+            CategoryExpenseItem.fromConfig(
+              baseTemplate.first,
+              amount: 12000,
+              isChecked: true,
+            ),
+            ...baseTemplate.skip(1).map((c) => CategoryExpenseItem.fromConfig(c)),
+          ],
+        ),
+      );
+
+      final newCategory = baseTemplate.first.copyWith(
+        id: 'pet_care',
+        label: 'Pet Care',
+        subtitle: 'Food & vet',
+        recurrence: RecurrenceRule.monthly,
+      );
+      final updatedTemplate = [...baseTemplate, newCategory];
+      await storage.saveExpenseTemplate(updatedTemplate);
+      await storage.syncTemplateAdditionsToMonth(2026, 11, updatedTemplate);
+
+      final current = await storage.loadMonthRecord(2026, 11);
+      expect(current.items.any((i) => i.categoryId == 'pet_care'), isTrue);
+      expect(current.items.first.amount, 12000);
+      expect(current.items.first.isChecked, isTrue);
+
+      final nextMonth = await storage.loadMonthRecord(2026, 12);
+      expect(nextMonth.items.any((i) => i.categoryId == 'pet_care'), isTrue);
+    });
   });
 }
