@@ -438,6 +438,7 @@ class _RewardBarRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final readableColor = readableAccentColor(barColor, theme.brightness);
     final targetRatio =
         maxValue > 0 ? (valueInr / maxValue).clamp(0.0, 1.0) : 0.0;
 
@@ -447,47 +448,60 @@ class _RewardBarRow extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: isWinner ? FontWeight.w700 : FontWeight.w500,
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: isWinner ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
                   ),
-                ),
-                if (isWinner) ...[
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.emoji_events_rounded,
-                    size: 16,
-                    color: barColor,
-                  ),
+                  if (isWinner) ...[
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.emoji_events_rounded,
+                      size: 16,
+                      color: readableColor,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedCurrencyText(
-                  value: valueInr,
-                  decimalDigits: 2,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: isWinner
-                        ? barColor
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedCurrencyText(
+                      value: valueInr,
+                      decimalDigits: 2,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isWinner
+                            ? readableColor
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      '  •  ${ratePercent.toStringAsFixed(2)}%',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: isWinner
+                            ? readableColor
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  '  •  ${ratePercent.toStringAsFixed(2)}%',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: isWinner
-                        ? barColor
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),

@@ -16,6 +16,18 @@ class _ToggleAuthService implements BiometricAuthService {
   }
 }
 
+class _ThrowingAuthService implements BiometricAuthService {
+  bool shouldThrow = true;
+
+  @override
+  Future<bool> authenticate() async {
+    if (shouldThrow) {
+      throw StateError('Simulated platform failure');
+    }
+    return true;
+  }
+}
+
 void main() {
   group('AppLockGate', () {
     testWidgets('stays locked on failed auth and unlocks on retry',
@@ -87,6 +99,31 @@ void main() {
       expect(find.byKey(const Key('lock_screen_app_icon')), findsOneWidget);
       expect(find.text('Ortoni Wallet'), findsOneWidget);
       expect(find.text('Protected Content'), findsNothing);
+    });
+
+    testWidgets('recovers if authenticate throws without freezing unlock button',
+        (WidgetTester tester) async {
+      final auth = _ThrowingAuthService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppLockGate(
+            authService: auth,
+            child: const Scaffold(body: Text('Protected Content')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('app_lock_screen')), findsOneWidget);
+      expect(find.text('Protected Content'), findsNothing);
+
+      // Button must still be enabled for retry after exception.
+      auth.shouldThrow = false;
+      await tester.tap(find.byKey(const Key('unlock_biometric_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Protected Content'), findsOneWidget);
     });
   });
 }

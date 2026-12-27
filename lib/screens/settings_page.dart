@@ -67,7 +67,8 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _template = next);
     await widget.storageService.saveExpenseTemplate(next);
     final refDate = widget.initialDate ?? DateTime.now();
-    await widget.storageService.syncTemplateAdditionsToMonth(
+    final syncedToCurrent =
+        await widget.storageService.syncTemplateAdditionsToMonth(
       refDate.year,
       refDate.month,
       next,
@@ -77,7 +78,7 @@ class _SettingsPageState extends State<SettingsPage> {
       refDate.year,
       refDate.month,
     );
-    if (!mounted || !currentMonthSaved || isAddition) return;
+    if (!mounted || !currentMonthSaved || isAddition || syncedToCurrent) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -122,8 +123,90 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (imported == null) return;
 
-    final next = List<CreditCardRuleConfig>.from(_cards)..add(imported);
+    final existingIds = _cards.map((c) => c.id).toSet();
+    var uniqueId = imported.id.trim().isEmpty
+        ? 'card_${DateTime.now().millisecondsSinceEpoch}'
+        : imported.id.trim();
+    if (existingIds.contains(uniqueId)) {
+      var suffix = 2;
+      while (existingIds.contains('${uniqueId}_$suffix')) {
+        suffix += 1;
+      }
+      uniqueId = '${uniqueId}_$suffix';
+    }
+
+    final next = List<CreditCardRuleConfig>.from(_cards)
+      ..add(imported.copyWith(id: uniqueId));
     await _saveCards(next);
+  }
+
+  Future<void> _confirmResetTemplate() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Categories?'),
+        content: const Text(
+          'This resets your category template to the default set for future months. Past saved months remain intact.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _saveTemplate(defaultExpenseTemplate());
+  }
+
+  void _deleteCategoryWithUndo(CategoryConfig cat) {
+    final index = _template.indexWhere((c) => c.id == cat.id);
+    if (index < 0) return;
+    final previous = List<CategoryConfig>.from(_template);
+    final next = _template.where((c) => c.id != cat.id).toList();
+    setState(() => _template = next);
+    widget.storageService.saveExpenseTemplate(next).then((_) {
+      widget.onChanged();
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Removed "${cat.label}" from future months.'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              if (!mounted) return;
+              _saveTemplate(previous, isAddition: true);
+            },
+          ),
+        ),
+      );
+  }
+
+  void _removeCardWithUndo(CreditCardRuleConfig card) {
+    final previous = List<CreditCardRuleConfig>.from(_cards);
+    final next = _cards.where((c) => c.id != card.id).toList();
+    _saveCards(next);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Removed ${card.shortName}.'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              if (!mounted) return;
+              _saveCards(previous);
+            },
+          ),
+        ),
+      );
   }
 
   Future<void> _openExportSheet() async {
@@ -148,9 +231,11 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (restored == null || !mounted) return;
 
-    widget.onThemeModeChanged(restored.themeMode);
+    final persistedTheme = await widget.storageService.loadThemeMode();
+    if (!mounted) return;
+    widget.onThemeModeChanged(persistedTheme);
     widget.onChanged();
-    setState(() => _themeMode = restored.themeMode);
+    setState(() => _themeMode = persistedTheme);
     await _loadAll();
 
     if (!mounted) return;
@@ -187,7 +272,7 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
               children: [
                 // Section 1: Expense Categories
-                _SectionHeader(
+                const _SectionHeader(
                   title: 'Expense Categories',
                   subtitle:
                       'Changes apply to new months. Past saved months stay intact.',
@@ -234,12 +319,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 size: 20,
                                 color: colorScheme.error,
                               ),
-                              onPressed: () {
-                                final next = _template
-                                    .where((c) => c.id != cat.id)
-                                    .toList();
-                                _saveTemplate(next);
-                              },
+                              onPressed: () => _deleteCategoryWithUndo(cat),
                             ),
                         ],
                       ),
@@ -260,7 +340,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     const SizedBox(width: 10),
                     OutlinedButton(
-                      onPressed: () => _saveTemplate(defaultExpenseTemplate()),
+                      onPressed: _confirmResetTemplate,
                       child: const Text('Reset'),
                     ),
                   ],
@@ -311,11 +391,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton.icon(
-                        onPressed: () {
-                          final next =
-                              _cards.where((c) => c.id != card.id).toList();
-                          _saveCards(next);
-                        },
+                        onPressed: () => _removeCardWithUndo(card),
                         icon: Icon(
                           Icons.delete_outline_rounded,
                           size: 16,
@@ -568,10 +644,27 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
     final text = _newSubCtrl.text.trim();
     if (text.isEmpty) return;
     HapticFeedback.lightImpact();
-    final id = text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    final sanitized = text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final baseId = sanitized.isEmpty ? 'sub' : sanitized;
+    final existingIds = _subcategories.map((s) => s.id).toSet();
+    var uniqueId = baseId;
+    if (existingIds.contains(uniqueId)) {
+      var suffix = 2;
+      while (existingIds.contains('${baseId}_$suffix')) {
+        suffix += 1;
+      }
+      uniqueId = '${baseId}_$suffix';
+    }
     setState(() {
       _subcategories.add(
-        SubcategoryConfig(id: id, label: text, recurrence: _newSubRecurrence),
+        SubcategoryConfig(
+          id: uniqueId,
+          label: text,
+          recurrence: _newSubRecurrence,
+        ),
       );
       _newSubCtrl.clear();
     });
@@ -580,8 +673,12 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
   void _save() {
     final label = _labelCtrl.text.trim();
     if (label.isEmpty) return;
+    final sanitized = label
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
     final id = widget.existing?.id ??
-        '${label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}_${DateTime.now().millisecondsSinceEpoch}';
+        '${sanitized.isEmpty ? 'category' : sanitized}_${DateTime.now().millisecondsSinceEpoch}';
     Navigator.of(context).pop(
       CategoryConfig(
         id: id,
@@ -650,6 +747,59 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
                         label: rule.label,
                         selected: rule == _recurrence,
                         onTap: () => setState(() => _recurrence = rule),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Icon',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: expenseIconRegistry.entries.map((entry) {
+                      final selected = entry.key == _iconKey;
+                      return Semantics(
+                        button: true,
+                        selected: selected,
+                        label: entry.key,
+                        child: InkWell(
+                          key: Key('cat_icon_${entry.key}'),
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => setState(() => _iconKey = entry.key),
+                          child: AnimatedContainer(
+                            duration: AppTokens.fast,
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? Color(_colorValue).withValues(alpha: 0.18)
+                                  : theme.colorScheme.surfaceContainerHighest
+                                      .withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selected
+                                    ? Color(_colorValue)
+                                    : Colors.transparent,
+                                width: 1.6,
+                              ),
+                            ),
+                            child: Icon(
+                              entry.value,
+                              size: 20,
+                              color: selected
+                                  ? readableAccentColor(
+                                      Color(_colorValue),
+                                      theme.brightness,
+                                    )
+                                  : theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                       );
                     }).toList(),
                   ),
@@ -736,20 +886,20 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
                   if (_subcategories.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Divider(),
-                    for (final sub in _subcategories)
+                    for (var i = 0; i < _subcategories.length; i++)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         title: Text(
-                          sub.label,
+                          _subcategories[i].label,
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        subtitle: Text(sub.recurrence.label),
+                        subtitle: Text(_subcategories[i].recurrence.label),
                         trailing: IconButton(
                           icon: const Icon(Icons.close_rounded, size: 18),
                           onPressed: () {
                             setState(() {
-                              _subcategories.removeWhere((s) => s.id == sub.id);
+                              _subcategories.removeAt(i);
                             });
                           },
                         ),
@@ -934,30 +1084,48 @@ class _ExportBackupSheet extends StatelessWidget {
   }
 
   Future<void> _saveFile(BuildContext context) async {
-    final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
-    final savedUri = await FilePicker.saveFile(
-      fileName: _fileName,
-      bytes: bytes,
-      mimeType: 'application/json',
-      dialogTitle: 'Save Ortoni Wallet Backup',
-    );
-    if (savedUri == null || !context.mounted) return;
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Backup saved as $_fileName')),
-    );
+    try {
+      final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
+      final savedUri = await FilePicker.saveFile(
+        fileName: _fileName,
+        bytes: bytes,
+        mimeType: 'application/json',
+        dialogTitle: 'Save Ortoni Wallet Backup',
+      );
+      if (savedUri == null || !context.mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Backup saved as $_fileName')),
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to save backup file. Try Share or Copy JSON.'),
+        ),
+      );
+    }
   }
 
   Future<void> _shareFile(BuildContext context) async {
-    final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
-    final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
-    final file = await createOrtoniBackupXFile(_fileName, bytes);
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [file],
-        subject: 'Ortoni Wallet Backup ($dateTag)',
-      ),
-    );
+    try {
+      final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
+      final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
+      final file = await createOrtoniBackupXFile(_fileName, bytes);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [file],
+          subject: 'Ortoni Wallet Backup ($dateTag)',
+        ),
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to share backup file. Try Copy JSON instead.'),
+        ),
+      );
+    }
   }
 
   Future<void> _copyJson(BuildContext context) async {
@@ -986,26 +1154,42 @@ class _ExportBackupSheet extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                color:
+                    colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FintechPill(
-                    label: '${backup.monthlyRecords.length} months',
-                    compact: true,
-                    selected: true,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FintechPill(
+                        label: '${backup.monthlyRecords.length} months',
+                        compact: true,
+                        selected: true,
+                      ),
+                      FintechPill(
+                        label: '${backup.expenseTemplate.length} categories',
+                        compact: true,
+                      ),
+                      FintechPill(
+                        label: '${backup.creditCards.length} cards',
+                        compact: true,
+                      ),
+                    ],
                   ),
-                  FintechPill(
-                    label: '${backup.expenseTemplate.length} categories',
-                    compact: true,
-                  ),
-                  FintechPill(
-                    label: '${backup.creditCards.length} cards',
-                    compact: true,
-                  ),
+                  if (backup.skippedCorruptCount > 0) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Note: ${backup.skippedCorruptCount} corrupted month record(s) were skipped.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

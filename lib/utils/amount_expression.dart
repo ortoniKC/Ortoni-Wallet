@@ -48,5 +48,47 @@ double evaluateAmountExpression(String raw) {
 bool hasAmountOperator(String raw) {
   final cleaned = raw.trim();
   if (cleaned.isEmpty) return false;
-  return cleaned.contains('+') || cleaned.substring(1).contains('-');
+  return cleaned.contains('+') ||
+      (cleaned.length > 1 && cleaned.substring(1).contains('-'));
 }
+
+/// Returns true if [raw] contains any malformed numeric term such as `100.5.2`.
+/// Trailing partial decimal points while typing (e.g. `100.`) are allowed.
+bool hasInvalidAmountToken(String raw) {
+  final cleaned = raw.replaceAll(',', '').replaceAll(' ', '').trim();
+  if (cleaned.isEmpty) return false;
+
+  int index = 0;
+  while (index < cleaned.length) {
+    final ch = cleaned[index];
+    if (ch == '+' || ch == '-') {
+      index++;
+      continue;
+    }
+
+    final start = index;
+    while (index < cleaned.length &&
+        cleaned[index] != '+' &&
+        cleaned[index] != '-') {
+      index++;
+    }
+    final token = cleaned.substring(start, index);
+    if (token == '.' || double.tryParse(token) == null) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/// Formats a numeric amount for editable text inputs without truncating
+/// meaningful decimal precision or adding trailing `.00` to whole numbers.
+String formatEditableAmount(double value) {
+  if (value <= 0) return '';
+  if (value == value.roundToDouble()) return value.toStringAsFixed(0);
+  return value
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+}
+

@@ -622,4 +622,83 @@ void main() {
     // Remaining balance should reflect 50000 + 12500 = 62500.
     expect(find.text('₹62,500'), findsOneWidget);
   });
+
+  testWidgets('Hide summary masks evaluated salary expression suffix',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('salary_input')), '50000+5000');
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('salary_input'))).decoration?.suffixText,
+      ' = ₹55,000',
+    );
+
+    await tester.tap(find.byKey(const Key('toggle_summary_privacy_btn')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('salary_input'))).decoration?.suffixText,
+      isNull,
+    );
+  });
+
+  testWidgets('Switching tabs preserves RewardsTab spend amount state',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Credit Rewards'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('reward_amount_input')), '12345');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Expenses'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Credit Rewards'));
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('reward_amount_input')),
+    );
+    expect(field.controller?.text, '12345');
+  });
+
+  testWidgets('Renders Expenses and Credit Rewards without overflow at 320px and 1.6x text scale',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 740),
+          textScaler: TextScaler.linear(1.6),
+        ),
+        child: _buildTestApp(storage),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Credit Rewards'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

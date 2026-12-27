@@ -360,5 +360,126 @@ void main() {
       final nextMonth = await storage.loadMonthRecord(2026, 12);
       expect(nextMonth.items.any((i) => i.categoryId == 'pet_care'), isTrue);
     });
+
+    test('AppBackupData.parseJsonString throws FormatException on malformed nested types and dates',
+        () {
+      expect(
+        () => AppBackupData.parseJsonString('{"monthlyRecords": [123]}'),
+        throwsFormatException,
+      );
+      expect(
+        () => AppBackupData.parseJsonString(
+          '{"monthlyRecords": [{"year": 2026, "month": 13}]}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => AppBackupData.parseJsonString(
+          '{"monthlyRecords": [{"year": 2026}]}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => AppBackupData.parseJsonString('{"expenseTemplate": "bad"}'),
+        throwsFormatException,
+      );
+    });
+
+    test('merge preserves local themeMode and hideSummary; replaceAll restores hideSummary',
+        () async {
+      final storage = ExpenseStorageService();
+      await storage.saveThemeMode(ThemeMode.dark);
+      await storage.saveHideSummary(true);
+      final exported = await storage.exportBackup();
+      expect(exported.hideSummary, isTrue);
+
+      final parsed = AppBackupData.parseJsonString(exported.toPrettyJsonString());
+
+      // Local device prefers light theme & visible summary.
+      SharedPreferences.setMockInitialValues({});
+      await storage.saveThemeMode(ThemeMode.light);
+      await storage.saveHideSummary(false);
+
+      await storage.importBackup(parsed, mode: BackupImportMode.merge);
+      expect(await storage.loadThemeMode(), ThemeMode.light);
+      expect(await storage.loadHideSummary(), isFalse);
+
+      await storage.importBackup(parsed, mode: BackupImportMode.replaceAll);
+      expect(await storage.loadThemeMode(), ThemeMode.dark);
+      expect(await storage.loadHideSummary(), isTrue);
+    });
+
+    test('syncTemplateAdditionsToMonth detects new subcategory even when another was removed',
+        () async {
+      final storage = ExpenseStorageService();
+      final base = defaultExpenseTemplate();
+      final emi = base.first;
+
+      await storage.saveMonthRecord(
+        MonthlyExpenseRecord(year: 2026, month: 11, salary: 50000),
+      );
+
+      // Remove 1 subcategory and add 1 new subcategory (same length: 3 -> 3).
+      final updatedEmi = emi.copyWith(
+        subcategories: [
+          emi.subcategories[0],
+          emi.subcategories[1],
+          const SubcategoryConfig(id: 'car_loan', label: 'Car loan'),
+        ],
+      );
+      final updatedTemplate = [updatedEmi, ...base.skip(1)];
+
+      final changed = await storage.syncTemplateAdditionsToMonth(
+        2026,
+        11,
+        updatedTemplate,
+      );
+      expect(changed, isTrue);
+
+      final reloaded = await storage.loadMonthRecord(2026, 11);
+      final reloadedEmi =
+          reloaded.items.firstWhere((i) => i.categoryId == 'emi');
+      expect(reloadedEmi.subcategories.any((s) => s.id == 'car_loan'), isTrue);
+      // Previously saved subcategory stays intact in the historical snapshot.
+      expect(reloadedEmi.subcategories.any((s) => s.id == 'cc_bill'), isTrue);
+    });
+
+    test('carry-forward honors alternateMonth recurrence for flat amounts when subcategories exist',
+        () async {
+      final storage = ExpenseStorageService();
+      final template = [
+        const CategoryConfig(
+          id: 'bi_monthly',
+          label: 'Bi-monthly Utility',
+          subtitle: 'Alternate month flat test',
+          recurrence: RecurrenceRule.alternateMonth,
+          subcategories: [
+            SubcategoryConfig(
+              id: 'water',
+              label: 'Water',
+              recurrence: RecurrenceRule.alternateMonth,
+            ),
+          ],
+        ),
+      ];
+      await storage.saveExpenseTemplate(template);
+      await storage.saveMonthRecord(
+        MonthlyExpenseRecord(
+          year: 2026,
+          month: 11,
+          salary: 50000,
+          items: [
+            CategoryExpenseItem.fromConfig(template.first, amount: 1800),
+          ],
+        ),
+      );
+
+      final dec = await storage.loadMonthWithCarryForward(2026, 12);
+      expect(dec.record.items.first.amount, 0);
+
+      await storage.saveMonthRecord(dec.record);
+      final jan = await storage.loadMonthWithCarryForward(2027, 1);
+      expect(jan.record.items.first.amount, 1800);
+    });
   });
 }

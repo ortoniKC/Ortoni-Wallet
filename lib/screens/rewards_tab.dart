@@ -99,15 +99,20 @@ class _RewardsTabState extends State<RewardsTab> {
       isBirthdaySpend: _isBirthdaySpend,
     );
 
-    final showThresholdToggle =
-        _cards.any((c) => c.isEnabled && c.thresholdAmountInr != null);
+    final thresholdCards = _cards
+        .where((c) => c.isEnabled && c.thresholdAmountInr != null)
+        .toList();
+    final showThresholdToggle = thresholdCards.isNotEmpty;
     final showBirthdayToggle =
         _cards.any((c) => c.isEnabled && c.birthdayRate != null);
+    final thresholdCardLabel = thresholdCards.length == 1
+        ? '${thresholdCards.first.shortName}: ₹${thresholdCards.first.thresholdAmountInr!.toStringAsFixed(0)}+ spent this cycle'
+        : 'Monthly spend threshold crossed this cycle';
 
-    // Ensure selected category is visible in quick pills if it's not one of the 5 defaults.
+    // Ensure selected category is visible in quick pills (keep 6 total).
     final visibleMerchants = _quickMerchants.contains(_selectedCategory)
         ? _quickMerchants
-        : [_selectedCategory, ..._quickMerchants.take(4)];
+        : [_selectedCategory, ..._quickMerchants.take(5)];
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -151,8 +156,11 @@ class _RewardsTabState extends State<RewardsTab> {
                     decoration: InputDecoration(
                       prefixText: '₹ ',
                       hintText: 'Enter spend amount (e.g. 5000+2000)',
+                      errorText: hasInvalidAmountToken(_amountController.text)
+                          ? 'Check expression format'
+                          : null,
                       suffixText: hasAmountOperator(_amountController.text)
-                          ? '= ₹${_spendAmount.toStringAsFixed(0)}'
+                          ? '= ₹${formatEditableAmount(_spendAmount).isEmpty ? '0' : formatEditableAmount(_spendAmount)}'
                           : null,
                       suffixStyle: theme.textTheme.titleSmall?.copyWith(
                         color: colorScheme.primary,
@@ -181,15 +189,19 @@ class _RewardsTabState extends State<RewardsTab> {
 
                   // Quick-pick Merchant Category Pills + All Merchants Sheet
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Merchant Category',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Text(
+                          'Merchant Category',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       TextButton.icon(
                         key: const Key('all_merchants_btn'),
                         style: TextButton.styleFrom(
@@ -253,9 +265,9 @@ class _RewardsTabState extends State<RewardsTab> {
                         children: [
                           if (showThresholdToggle)
                             FintechToggleRow(
-                              title: 'IDFC Select: ₹20,000+ spent this cycle',
+                              title: thresholdCardLabel,
                               subtitle:
-                                  'Unlocks 10X rewards on incremental spends',
+                                  'Unlocks accelerated rewards on incremental spends',
                               value: _hasCrossedIdfc20k,
                               onChanged: (val) =>
                                   setState(() => _hasCrossedIdfc20k = val),
@@ -294,15 +306,19 @@ class _RewardsTabState extends State<RewardsTab> {
 
             // Section Header
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Card Breakdown',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
+                Expanded(
+                  child: Text(
+                    'Card Breakdown',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   '${recommendation.estimates.length} active',
                   style: theme.textTheme.labelMedium?.copyWith(
@@ -340,6 +356,11 @@ class _RewardsTabState extends State<RewardsTab> {
     final isDark = theme.brightness == Brightness.dark;
     final matteDark =
         isDark ? const Color(0xFF151921) : const Color(0xFF14181F);
+    final verdictDecimals = winnerEstimate != null &&
+            winnerEstimate.rewardValueInr !=
+                winnerEstimate.rewardValueInr.roundToDouble()
+        ? 2
+        : 0;
 
     return AnimatedContainer(
       duration: AppTokens.medium,
@@ -382,66 +403,84 @@ class _RewardsTabState extends State<RewardsTab> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Icon(
-                              hasWinner
-                                  ? Icons.workspace_premium_rounded
-                                  : Icons.info_outline_rounded,
-                              color: hasWinner
-                                  ? winnerColor
-                                  : colorScheme.onSurfaceVariant,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 7),
-                            Text(
-                              hasWinner ? 'BEST CARD TO USE' : 'ADVISORY',
-                              style: theme.textTheme.labelSmall?.copyWith(
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Icon(
+                                hasWinner
+                                    ? Icons.workspace_premium_rounded
+                                    : Icons.info_outline_rounded,
                                 color: hasWinner
-                                    ? Colors.white.withValues(alpha: 0.68)
+                                    ? winnerColor
                                     : colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.2,
-                                fontSize: 10.5,
+                                size: 18,
                               ),
-                            ),
-                          ],
-                        ),
-                        if (hasWinner && winnerEstimate != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: winnerColor.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: winnerColor.withValues(alpha: 0.45),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                AnimatedCurrencyText(
-                                  value: winnerEstimate.rewardValueInr,
-                                  prefix: '+',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                Text(
-                                  ' (${winnerEstimate.effectiveRatePercent.toStringAsFixed(1)}%)',
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: Text(
+                                  hasWinner ? 'BEST CARD TO USE' : 'ADVISORY',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: Colors.white.withValues(alpha: 0.85),
-                                    fontWeight: FontWeight.w600,
+                                    color: hasWinner
+                                        ? Colors.white.withValues(alpha: 0.68)
+                                        : colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.2,
+                                    fontSize: 10.5,
                                   ),
                                 ),
-                              ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (hasWinner && winnerEstimate != null) ...[
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: winnerColor.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: winnerColor.withValues(alpha: 0.45),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    AnimatedCurrencyText(
+                                      value: winnerEstimate.rewardValueInr,
+                                      decimalDigits: verdictDecimals,
+                                      prefix: '+',
+                                      style:
+                                          theme.textTheme.labelMedium?.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    Text(
+                                      ' (${winnerEstimate.effectiveRatePercent.toStringAsFixed(1)}%)',
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.85),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -665,7 +704,10 @@ class _CardComparisonTile extends StatelessWidget {
                         color: estimate.isExcluded
                             ? colorScheme.onSurfaceVariant
                             : (isWinner
-                                ? estimate.card.accentColor
+                                ? readableAccentColor(
+                                    estimate.card.accentColor,
+                                    theme.brightness,
+                                  )
                                 : colorScheme.onSurface),
                       ),
                     ),

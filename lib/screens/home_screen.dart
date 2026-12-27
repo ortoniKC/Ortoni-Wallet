@@ -25,11 +25,15 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final GlobalKey<ExpensesTabState> _expensesTabKey =
+      GlobalKey<ExpensesTabState>();
   int _selectedIndex = 0;
   int _settingsVersion = 0;
 
-  void _openSettings() {
+  Future<void> _openSettings() async {
     FocusManager.instance.primaryFocus?.unfocus();
+    await _expensesTabKey.currentState?.flushPendingSalarySave();
+    if (!mounted) return;
     HapticFeedback.lightImpact();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -37,7 +41,8 @@ class _HomeScreenState extends State<HomeScreen> {
           storageService: widget.storageService,
           themeMode: widget.themeMode,
           onThemeModeChanged: widget.onThemeModeChanged,
-          initialDate: widget.initialDate,
+          initialDate: _expensesTabKey.currentState?.selectedDate ??
+              widget.initialDate,
           onChanged: () {
             setState(() => _settingsVersion += 1);
           },
@@ -48,19 +53,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activePage = _selectedIndex == 0
-        ? ExpensesTab(
-            key: const ValueKey('expenses_tab'),
-            storageService: widget.storageService,
-            initialDate: widget.initialDate,
-            settingsVersion: _settingsVersion,
-          )
-        : RewardsTab(
-            key: const ValueKey('rewards_tab'),
-            storageService: widget.storageService,
-            settingsVersion: _settingsVersion,
-          );
-
     return Scaffold(
       extendBody: true,
       appBar: AppBar(
@@ -101,21 +93,21 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: AnimatedSwitcher(
-        duration: AppTokens.medium,
-        switchInCurve: AppTokens.curve,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (child, animation) {
-          final offset = Tween<Offset>(
-            begin: const Offset(0.0, 0.02),
-            end: Offset.zero,
-          ).animate(animation);
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(position: offset, child: child),
-          );
-        },
-        child: activePage,
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          ExpensesTab(
+            key: _expensesTabKey,
+            storageService: widget.storageService,
+            initialDate: widget.initialDate,
+            settingsVersion: _settingsVersion,
+          ),
+          RewardsTab(
+            key: const ValueKey('rewards_tab'),
+            storageService: widget.storageService,
+            settingsVersion: _settingsVersion,
+          ),
+        ],
       ),
       bottomNavigationBar: FloatingPillNavBar(
         selectedIndex: _selectedIndex,

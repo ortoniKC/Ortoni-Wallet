@@ -2,7 +2,7 @@ import 'dart:convert';
 import '../models/credit_card_models.dart';
 
 /// Builds a copy-ready prompt for Gemini / ChatGPT and parses the JSON response
-/// into a [CreditCardRuleConfig] for Save on Expense.
+/// into a [CreditCardRuleConfig] for Ortoni Wallet.
 class AiCardPromptService {
   const AiCardPromptService._();
 
@@ -48,6 +48,7 @@ Rules:
   }
 
   /// Parses raw AI output (supports ```json ... ``` code fences or plain JSON).
+  /// Throws [FormatException] for malformed JSON or invalid reward rule values.
   static CreditCardRuleConfig parseCardJson(String rawResponse) {
     var cleaned = rawResponse.trim();
     if (cleaned.startsWith('```')) {
@@ -68,11 +69,96 @@ Rules:
     }
 
     final jsonString = cleaned.substring(start, end + 1);
-    final decoded = jsonDecode(jsonString) as Map<String, dynamic>;
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(jsonString);
+    } catch (_) {
+      throw const FormatException('Invalid JSON syntax in AI response.');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('AI response must be a JSON object.');
+    }
+
+    final rawRewardType = decoded['rewardType']?.toString();
+    if (rawRewardType != null && RewardModelType.tryParse(rawRewardType) == null) {
+      throw FormatException(
+        'Unknown rewardType "$rawRewardType". Use "cashbackPercent" or "rewardPoints".',
+      );
+    }
+
+    final validCategories = MerchantCategory.values.map((c) => c.name).toSet();
+    final validModes = PaymentMode.values.map((m) => m.name).toSet();
+
+    void validateRateMap(dynamic rawMap, String field) {
+      if (rawMap == null) return;
+      if (rawMap is! Map<String, dynamic>) {
+        throw FormatException('"$field" must be a JSON object.');
+      }
+      for (final entry in rawMap.entries) {
+        if (!validCategories.contains(entry.key)) {
+          throw FormatException('Unknown category "${entry.key}" in $field.');
+        }
+        final val = entry.value;
+        if (val is! num || !val.isFinite || val < 0) {
+          throw FormatException('Invalid rate for "${entry.key}" in $field.');
+        }
+      }
+    }
+
+    void validateKeyList(dynamic rawList, String field, Set<String> allowed) {
+      if (rawList == null) return;
+      if (rawList is! List) {
+        throw FormatException('"$field" must be a JSON list.');
+      }
+      for (final item in rawList) {
+        final key = item.toString();
+        if (!allowed.contains(key)) {
+          throw FormatException('Unknown key "$key" in $field.');
+        }
+      }
+    }
+
+    validateRateMap(decoded['categoryRates'], 'categoryRates');
+    validateRateMap(decoded['quarterlyCapsInr'], 'quarterlyCapsInr');
+    validateKeyList(
+      decoded['excludedCategories'],
+      'excludedCategories',
+      validCategories,
+    );
+    validateKeyList(
+      decoded['thresholdExcludedCategories'],
+      'thresholdExcludedCategories',
+      validCategories,
+    );
+    validateKeyList(
+      decoded['excludedPaymentModes'],
+      'excludedPaymentModes',
+      validModes,
+    );
+
     final parsed = CreditCardRuleConfig.fromJson(decoded);
     if (parsed.name.trim().isEmpty) {
       throw const FormatException('Card name is missing in JSON.');
     }
+    if (parsed.baseRate < 0 || !parsed.baseRate.isFinite) {
+      throw const FormatException('baseRate must be a non-negative number.');
+    }
+    if (parsed.spendBlockInr <= 0 || !parsed.spendBlockInr.isFinite) {
+      throw const FormatException('spendBlockInr must be greater than 0.');
+    }
+    if (parsed.pointValueInr <= 0 || !parsed.pointValueInr.isFinite) {
+      throw const FormatException('pointValueInr must be greater than 0.');
+    }
+    if (parsed.thresholdAmountInr != null && parsed.thresholdAmountInr! <= 0) {
+      throw const FormatException('thresholdAmountInr must be greater than 0.');
+    }
+    if (parsed.aboveThresholdRate != null && parsed.aboveThresholdRate! < 0) {
+      throw const FormatException('aboveThresholdRate cannot be negative.');
+    }
+    if (parsed.birthdayRate != null && parsed.birthdayRate! < 0) {
+      throw const FormatException('birthdayRate cannot be negative.');
+    }
+
     return parsed.copyWith(isBuiltIn: false, isEnabled: true);
   }
 }

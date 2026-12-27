@@ -149,7 +149,18 @@ class CategoryConfig {
       };
 
   factory CategoryConfig.fromJson(Map<String, dynamic> json) {
-    final rawSubs = (json['subcategories'] as List<dynamic>?) ?? [];
+    final rawSubsField = json['subcategories'];
+    if (rawSubsField != null && rawSubsField is! List) {
+      throw const FormatException('Category subcategories must be a list.');
+    }
+    final rawSubs = (rawSubsField as List<dynamic>?) ?? const [];
+    final parsedSubs = <SubcategoryConfig>[];
+    for (final entry in rawSubs) {
+      if (entry is! Map<String, dynamic>) {
+        throw const FormatException('Each subcategory must be a JSON object.');
+      }
+      parsedSubs.add(SubcategoryConfig.fromJson(entry));
+    }
     return CategoryConfig(
       id: json['id'] as String? ?? 'others',
       label: json['label'] as String? ?? 'Category',
@@ -157,9 +168,7 @@ class CategoryConfig {
       iconKey: json['iconKey'] as String? ?? 'others',
       colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF64748B,
       recurrence: RecurrenceRule.fromId(json['recurrence'] as String?),
-      subcategories: rawSubs
-          .map((e) => SubcategoryConfig.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      subcategories: parsedSubs,
     );
   }
 }
@@ -382,7 +391,11 @@ class CategoryExpenseItem {
       ),
     );
 
-    final rawSub = json['subAmounts'] as Map<String, dynamic>?;
+    final rawSubField = json['subAmounts'];
+    if (rawSubField != null && rawSubField is! Map<String, dynamic>) {
+      throw const FormatException('subAmounts must be a JSON object.');
+    }
+    final rawSub = rawSubField as Map<String, dynamic>?;
     final parsedSub = <String, double>{};
     if (rawSub != null) {
       for (final entry in rawSub.entries) {
@@ -391,12 +404,20 @@ class CategoryExpenseItem {
       }
     }
 
-    final rawSubConfigs = json['subcategories'] as List<dynamic>?;
-    final parsedSubConfigs = rawSubConfigs != null
-        ? rawSubConfigs
-            .map((e) => SubcategoryConfig.fromJson(e as Map<String, dynamic>))
-            .toList()
-        : fallback.subcategories;
+    final rawSubConfigsField = json['subcategories'];
+    if (rawSubConfigsField != null && rawSubConfigsField is! List) {
+      throw const FormatException('Item subcategories must be a list.');
+    }
+    final rawSubConfigs = rawSubConfigsField as List<dynamic>?;
+    final parsedSubConfigs = <SubcategoryConfig>[];
+    if (rawSubConfigs != null) {
+      for (final entry in rawSubConfigs) {
+        if (entry is! Map<String, dynamic>) {
+          throw const FormatException('Each subcategory must be a JSON object.');
+        }
+        parsedSubConfigs.add(SubcategoryConfig.fromJson(entry));
+      }
+    }
 
     return CategoryExpenseItem(
       categoryId: id,
@@ -411,7 +432,8 @@ class CategoryExpenseItem {
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
       isChecked: json['isChecked'] as bool? ?? false,
       subAmounts: parsedSub,
-      subcategories: parsedSubConfigs,
+      subcategories:
+          rawSubConfigs != null ? parsedSubConfigs : fallback.subcategories,
     );
   }
 }
@@ -515,13 +537,47 @@ class MonthlyExpenseRecord {
     Map<String, dynamic> json, {
     List<CategoryConfig>? templateFallback,
   }) {
-    final rawItems = (json['items'] as List<dynamic>?) ?? [];
-    final parsedItems = rawItems
-        .map((raw) => CategoryExpenseItem.fromJson(raw as Map<String, dynamic>))
-        .toList();
+    final rawYear = json['year'];
+    final rawMonth = json['month'];
+    if (rawYear is! num || !rawYear.isFinite) {
+      throw const FormatException('Monthly record year is missing or invalid.');
+    }
+    if (rawMonth is! num || !rawMonth.isFinite) {
+      throw const FormatException(
+        'Monthly record month is missing or invalid.',
+      );
+    }
+    final year = rawYear.toInt();
+    final month = rawMonth.toInt();
+    if (year < 1900 || year > 2200) {
+      throw FormatException('Monthly record year out of range: $year.');
+    }
+    if (month < 1 || month > 12) {
+      throw FormatException('Monthly record month must be 1..12: $month.');
+    }
 
+    final rawItemsField = json['items'];
+    if (rawItemsField != null && rawItemsField is! List) {
+      throw const FormatException('Monthly record items must be a list.');
+    }
+    final rawItems = (rawItemsField as List<dynamic>?) ?? const [];
+    final parsedItems = <CategoryExpenseItem>[];
+    for (final raw in rawItems) {
+      if (raw is! Map<String, dynamic>) {
+        throw const FormatException('Each expense item must be a JSON object.');
+      }
+      parsedItems.add(CategoryExpenseItem.fromJson(raw));
+    }
+
+    final rawAdditionalField = json['additionalIncomeSources'];
+    if (rawAdditionalField != null &&
+        rawAdditionalField is! Map<String, dynamic>) {
+      throw const FormatException(
+        'additionalIncomeSources must be a JSON object.',
+      );
+    }
     final rawAdditional =
-        (json['additionalIncomeSources'] as Map<String, dynamic>?) ?? const {};
+        (rawAdditionalField as Map<String, dynamic>?) ?? const {};
     final parsedAdditional = rawAdditional.map(
       (k, v) => MapEntry(k, (v as num?)?.toDouble() ?? 0.0),
     );
@@ -535,8 +591,8 @@ class MonthlyExpenseRecord {
             .toList();
 
     return MonthlyExpenseRecord(
-      year: (json['year'] as num).toInt(),
-      month: (json['month'] as num).toInt(),
+      year: year,
+      month: month,
       salary: (json['salary'] as num?)?.toDouble() ?? 0.0,
       additionalIncomeSources: parsedAdditional,
       items: normalizedItems,

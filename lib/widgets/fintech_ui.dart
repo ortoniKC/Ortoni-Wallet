@@ -18,6 +18,26 @@ class AppTokens {
   static const Curve curve = Curves.easeOutExpo;
 }
 
+/// Ensures custom card/category accent colors remain readable as text or icons
+/// against light or dark surfaces.
+Color readableAccentColor(Color accent, Brightness brightness) {
+  final hsl = HSLColor.fromColor(accent);
+  if (brightness == Brightness.light && accent.computeLuminance() > 0.45) {
+    return hsl.withLightness((hsl.lightness * 0.55).clamp(0.18, 0.42)).toColor();
+  }
+  if (brightness == Brightness.dark && accent.computeLuminance() < 0.16) {
+    return hsl.withLightness(0.68).toColor();
+  }
+  return accent;
+}
+
+/// Returns dark ink or white foreground depending on background luminance.
+Color contrastForegroundFor(Color background) {
+  return background.computeLuminance() > 0.5
+      ? const Color(0xFF0E1116)
+      : Colors.white;
+}
+
 /// Subtle spring press-down wrapper for tactile cards and pills.
 class FintechScaleTap extends StatefulWidget {
   const FintechScaleTap({
@@ -25,11 +45,15 @@ class FintechScaleTap extends StatefulWidget {
     required this.child,
     this.onTap,
     this.pressedScale = 0.97,
+    this.semanticLabel,
+    this.selected,
   });
 
   final Widget child;
   final VoidCallback? onTap;
   final double pressedScale;
+  final String? semanticLabel;
+  final bool? selected;
 
   @override
   State<FintechScaleTap> createState() => _FintechScaleTapState();
@@ -42,17 +66,22 @@ class _FintechScaleTapState extends State<FintechScaleTap> {
   Widget build(BuildContext context) {
     if (widget.onTap == null) return widget.child;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _pressed ? widget.pressedScale : 1.0,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
-        child: widget.child,
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _pressed ? widget.pressedScale : 1.0,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOutCubic,
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -82,7 +111,10 @@ class FintechPill extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final activeColor = accentColor ?? colorScheme.primary;
+    final activeColor = readableAccentColor(
+      accentColor ?? colorScheme.primary,
+      theme.brightness,
+    );
 
     final bgColor = selected
         ? activeColor.withValues(alpha: isDark ? 0.18 : 0.11)
@@ -115,15 +147,19 @@ class FintechPill extends StatelessWidget {
             ),
             SizedBox(width: compact ? 4 : 6),
           ],
-          Text(
-            label,
-            style: (compact
-                    ? theme.textTheme.labelSmall
-                    : theme.textTheme.labelMedium)
-                ?.copyWith(
-              color: fgColor,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              letterSpacing: -0.1,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: (compact
+                      ? theme.textTheme.labelSmall
+                      : theme.textTheme.labelMedium)
+                  ?.copyWith(
+                color: fgColor,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                letterSpacing: -0.1,
+              ),
             ),
           ),
         ],
@@ -132,6 +168,8 @@ class FintechPill extends StatelessWidget {
 
     if (onTap == null) return pill;
     return FintechScaleTap(
+      selected: selected,
+      semanticLabel: label,
       onTap: () {
         HapticFeedback.selectionClick();
         onTap!();
@@ -148,57 +186,64 @@ class FintechSwitch extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.activeColor,
+    this.semanticLabel,
   });
 
   final bool value;
   final ValueChanged<bool> onChanged;
   final Color? activeColor;
+  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final trackActive = activeColor ?? colorScheme.primary;
+    final thumbColor = value ? contrastForegroundFor(trackActive) : Colors.white;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onChanged(!value);
-      },
-      child: AnimatedContainer(
-        duration: AppTokens.fast,
-        curve: AppTokens.curve,
-        width: 48,
-        height: 28,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          color: value
-              ? trackActive
-              : colorScheme.surfaceContainerHighest.withValues(alpha: 0.85),
-          border: Border.all(
-            color: value
-                ? trackActive
-                : colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-        ),
-        child: AnimatedAlign(
+    return Semantics(
+      toggled: value,
+      label: semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onChanged(!value);
+        },
+        child: AnimatedContainer(
           duration: AppTokens.fast,
           curve: AppTokens.curve,
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.16),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
+          width: 48,
+          height: 28,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            color: value
+                ? trackActive
+                : colorScheme.surfaceContainerHighest.withValues(alpha: 0.85),
+            border: Border.all(
+              color: value
+                  ? trackActive
+                  : colorScheme.outlineVariant.withValues(alpha: 0.5),
+            ),
+          ),
+          child: AnimatedAlign(
+            duration: AppTokens.fast,
+            curve: AppTokens.curve,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: thumbColor,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.16),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -266,7 +311,11 @@ class FintechToggleRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            FintechSwitch(value: value, onChanged: onChanged),
+            FintechSwitch(
+              value: value,
+              onChanged: onChanged,
+              semanticLabel: title,
+            ),
           ],
         ),
       ),
@@ -331,39 +380,51 @@ class FintechSegmentedControl<T> extends StatelessWidget {
                 children: items.map((item) {
                   final isActive = item.value == selected;
                   return Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        if (isActive) return;
-                        HapticFeedback.selectionClick();
-                        onChanged(item.value);
-                      },
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (item.icon != null) ...[
-                              Icon(
-                                item.icon,
-                                size: 15,
-                                color: isActive
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 5),
-                            ],
-                            Text(
-                              item.label,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                fontWeight: isActive
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: isActive
-                                    ? colorScheme.onSurface
-                                    : colorScheme.onSurfaceVariant,
-                              ),
+                    child: Semantics(
+                      button: true,
+                      selected: isActive,
+                      label: item.label,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (isActive) return;
+                          HapticFeedback.selectionClick();
+                          onChanged(item.value);
+                        },
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (item.icon != null) ...[
+                                  Icon(
+                                    item.icon,
+                                    size: 15,
+                                    color: isActive
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    item.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      fontWeight: isActive
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: isActive
+                                          ? colorScheme.onSurface
+                                          : colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -403,7 +464,7 @@ class FloatingPillNavBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(999),
           child: BackdropFilter(
@@ -430,71 +491,87 @@ class FloatingPillNavBar extends StatelessWidget {
                 ],
               ),
               child: LayoutBuilder(
-            builder: (context, constraints) {
-              final itemWidth = constraints.maxWidth / _destinations.length;
-              return Stack(
-                children: [
-                  AnimatedPositioned(
-                    duration: AppTokens.medium,
-                    curve: AppTokens.curve,
-                    left: selectedIndex * itemWidth,
-                    top: 0,
-                    bottom: 0,
-                    width: itemWidth,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: colorScheme.primary,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: List.generate(_destinations.length, (index) {
-                      final dest = _destinations[index];
-                      final isSelected = index == selectedIndex;
-                      return Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => onSelected(index),
-                          child: Center(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  dest.icon,
-                                  size: 19,
-                                  color: isSelected
-                                      ? colorScheme.onPrimary
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  dest.label,
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    color: isSelected
-                                        ? colorScheme.onPrimary
-                                        : colorScheme.onSurfaceVariant,
-                                    fontWeight: isSelected
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
+                builder: (context, constraints) {
+                  final itemWidth = constraints.maxWidth / _destinations.length;
+                  return Stack(
+                    children: [
+                      AnimatedPositioned(
+                        duration: AppTokens.medium,
+                        curve: AppTokens.curve,
+                        left: selectedIndex * itemWidth,
+                        top: 0,
+                        bottom: 0,
+                        width: itemWidth,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                         ),
-                      );
-                    }),
-                  ),
-                ],
-              );
-            },
+                      ),
+                      Row(
+                        children: List.generate(_destinations.length, (index) {
+                          final dest = _destinations[index];
+                          final isSelected = index == selectedIndex;
+                          return Expanded(
+                            child: Semantics(
+                              button: true,
+                              selected: isSelected,
+                              label: dest.label,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => onSelected(index),
+                                child: Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          dest.icon,
+                                          size: 19,
+                                          color: isSelected
+                                              ? colorScheme.onPrimary
+                                              : colorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            dest.label,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelLarge
+                                                ?.copyWith(
+                                              color: isSelected
+                                                  ? colorScheme.onPrimary
+                                                  : colorScheme
+                                                      .onSurfaceVariant,
+                                              fontWeight: isSelected
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ),
-    ),
-    ),
-  );
+    );
   }
 }
 
@@ -515,13 +592,22 @@ class AnimatedCurrencyText extends StatelessWidget {
   final String prefix;
   final String suffix;
 
+  static final Map<int, NumberFormat> _formatCache = {};
+
+  static NumberFormat _formatterFor(int decimalDigits) {
+    return _formatCache.putIfAbsent(
+      decimalDigits,
+      () => NumberFormat.currency(
+        locale: 'en_IN',
+        symbol: '₹',
+        decimalDigits: decimalDigits,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final formatter = NumberFormat.currency(
-      locale: 'en_IN',
-      symbol: '₹',
-      decimalDigits: decimalDigits,
-    );
+    final formatter = _formatterFor(decimalDigits);
 
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: value),
@@ -547,50 +633,58 @@ class AnimatedCheckCircle extends StatelessWidget {
     required this.isChecked,
     required this.accentColor,
     required this.onTap,
+    this.semanticLabel,
   });
 
   final bool isChecked;
   final Color accentColor;
   final VoidCallback onTap;
+  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final checkColor = contrastForegroundFor(accentColor);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
-      },
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: AnimatedScale(
-          scale: isChecked ? 1.06 : 1.0,
-          duration: AppTokens.fast,
-          curve: Curves.easeOutBack,
-          child: AnimatedContainer(
+    return Semantics(
+      button: true,
+      checked: isChecked,
+      label: semanticLabel ?? (isChecked ? 'Mark as pending' : 'Mark as paid'),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: AnimatedScale(
+            scale: isChecked ? 1.06 : 1.0,
             duration: AppTokens.fast,
-            curve: AppTokens.curve,
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isChecked ? accentColor : Colors.transparent,
-              border: Border.all(
-                color: isChecked
-                    ? accentColor
-                    : colorScheme.outline.withValues(alpha: 0.55),
-                width: 2,
-              ),
-            ),
-            child: AnimatedOpacity(
-              opacity: isChecked ? 1.0 : 0.0,
+            curve: Curves.easeOutBack,
+            child: AnimatedContainer(
               duration: AppTokens.fast,
-              child: const Icon(
-                Icons.check_rounded,
-                size: 15,
-                color: Colors.white,
+              curve: AppTokens.curve,
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isChecked ? accentColor : Colors.transparent,
+                border: Border.all(
+                  color: isChecked
+                      ? accentColor
+                      : colorScheme.outline.withValues(alpha: 0.55),
+                  width: 2,
+                ),
+              ),
+              child: AnimatedOpacity(
+                opacity: isChecked ? 1.0 : 0.0,
+                duration: AppTokens.fast,
+                child: Icon(
+                  Icons.check_rounded,
+                  size: 15,
+                  color: checkColor,
+                ),
               ),
             ),
           ),

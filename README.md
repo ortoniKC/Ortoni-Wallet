@@ -12,10 +12,11 @@ A modern, offline-first Flutter app for tracking monthly expenses against your s
 
 ### 2. Two-Tab Floating Capsule Navigation
 1. **Expenses Tab**
-   - **Month & Year Selector:** Defaults to the current month, with quick month switching and a bottom-sheet Month/Year picker.
-   - **Hero Budget Card:** Live animated **Remaining Balance** / **Over Budget**, **Monthly Salary** input, **Total Expenses**, **Checked Paid**, and utilization progress bar.
-   - **Spending Breakdown Donut Chart:** Animated category-wise chart with percentage legend.
-   - **Modular Checklist & Bottom-Sheet Entry:** Tap any row to enter amounts or split subcategories (`EMI`, `Prepayment`, `Savings`, `Bills & utilities`, `Living & Groceries`, `Health & Insurance`, `Others` by default).
+   - **Month & Year Selector:** Defaults to the current month, with quick month switching, a `Today` pill, and a bottom-sheet Month/Year picker.
+   - **Hero Budget Card:** Live animated **Remaining Balance** / **Over Budget**, **Hide Summary** privacy toggle (eye icon), **Monthly Salary** input, **Additional Income** sheet (`Stock Profit`, `Dividend`, `Bonus`, `Freelance`, `Other`), **Total Expenses**, **Checked Paid**, and utilization progress bar.
+   - **Collapsible Spending Breakdown Donut Chart:** Animated category-wise chart with percentage legend.
+   - **Inline `+` / `−` Calculator:** Type expressions like `5000+2000-500` directly in salary, category, subcategory, income, and reward inputs with live `= ₹...` previews and quick-math pills.
+   - **Modular Checklist & Bottom-Sheet Entry:** `All | Pending` filter pill, inline `Mark as Paid` toggle inside sheets, and subcategory splitting (`EMI`, `Prepayment`, `Savings`, `Bills & utilities`, `Living & Groceries`, `Health & Insurance`, `Others` by default).
    - **Smart Carry-Forward:**
      - **Monthly:** Carries forward every month (e.g., `EMI`, `Savings`, `House maintenance`, `Gas bill`, `Grocery`, `Parents`).
      - **Alternate Month:** Carries forward every 2nd month (e.g., `EB bill`).
@@ -28,13 +29,15 @@ A modern, offline-first Flutter app for tracking monthly expenses against your s
      - **Axis Bank Flipkart:** 7.5% Myntra, 5% Flipkart & Cleartrip (₹4,000/quarter cap each), 4% Preferred Partners, 1% general; 0% on utilities, insurance, fuel, rent, gold, gift cards, EMI, and UPI.
      - **IDFC FIRST Select:** 1 RP per ₹150 (`1 RP = ₹0.25`): 1X utilities/telecom/insurance/railway & FASTag, 3X up to ₹20,000/cycle & education/govt/wallet, 10X incremental > ₹20,000/cycle & birthday; 0 RP on fuel, rent, and EMI.
      - **Amazon Pay ICICI:** 5% Amazon, 2% utilities/telecom/insurance, 1% general; 0% on fuel, rent, gold, gift cards, EMI, and UPI.
-   - **Animated Bar Chart & Breakdown:** Side-by-side `₹` reward and `%` return comparison.
+   - **Animated Bar Chart & Breakdown:** Side-by-side `₹` reward and `%` return comparison, including clear tie verdicts.
 
 ### 3. Personalize App (`SettingsPage`)
 Open via the top-right tune icon:
-- **Expense Categories:** Add, edit, or delete categories, subcategories, colors, and carry-forward rules (or Reset to default).
-- **My Credit Cards:** Enable/disable cards or **Add Card via AI Prompt** (generates a structured prompt for Gemini / ChatGPT and imports the returned JSON).
+- **Expense Categories:** Add, edit, or delete (with Undo) categories, icons, subcategories, colors, and carry-forward rules (or Reset with confirmation).
+- **My Credit Cards:** Enable/disable cards, remove custom cards (with Undo), or **Add Card via AI Prompt** (generates a structured prompt for Gemini / ChatGPT and strictly validates the imported JSON).
+- **Backup & Restore:** Export/import full local `.json` backups (Save file, Share file, or Copy/Paste JSON) with **Merge** and **Replace All** modes.
 - **Appearance:** Switch between **Auto** (System Default), **Light**, and **Dark** themes.
+- **About Ortoni Wallet:** Author details, privacy info, and Donate tab.
 
 ---
 

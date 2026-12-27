@@ -222,9 +222,55 @@ void main() {
       expect(card.isBuiltIn, isFalse);
     });
 
+    test('returns null recommendation with tie verdict when top cards tie', () {
+      final tiedCards = defaultCreditCards()
+          .where((c) => c.id == 'axis_flipkart' || c.id == 'amazon_pay_icici')
+          .toList();
+      final result = calculator.evaluate(
+        amount: 5000,
+        category: MerchantCategory.generalOnline,
+        paymentMode: PaymentMode.online,
+        cards: tiedCards,
+      );
+
+      expect(result.recommendedCard, isNull);
+      expect(result.verdictTitle, contains('Tie:'));
+      expect(result.verdictSubtitle, contains('Both earn ₹50.00'));
+    });
+
     test('throws FormatException on invalid AI response', () {
       expect(
         () => AiCardPromptService.parseCardJson('not valid json'),
+        throwsFormatException,
+      );
+      expect(
+        () => AiCardPromptService.parseCardJson(
+          '{"name": "Bad Card", "rewardType": "miles"}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => AiCardPromptService.parseCardJson(
+          '{"name": "Bad Card", "categoryRates": {"unknownMerchant": 5}}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => AiCardPromptService.parseCardJson(
+          '{"name": "Bad Card", "baseRate": -1.0}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => AiCardPromptService.parseCardJson(
+          '{"name": "Bad Card", "spendBlockInr": 0}',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => AiCardPromptService.parseCardJson(
+          '{"name": "Bad Card", "pointValueInr": 0}',
+        ),
         throwsFormatException,
       );
     });

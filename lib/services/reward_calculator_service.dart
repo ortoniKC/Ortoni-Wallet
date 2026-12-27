@@ -69,14 +69,29 @@ class RewardCalculatorService {
     final secondValue =
         estimates.length > 1 ? estimates[1].rewardValueInr : 0.0;
     final diff = (top.rewardValueInr - secondValue).abs();
+    final isTie = estimates.length > 1 && diff < 0.005;
+
+    if (isTie) {
+      final tied = estimates
+          .where((e) => (e.rewardValueInr - top.rewardValueInr).abs() < 0.005)
+          .toList();
+      final tiedNames = tied.map((e) => e.card.shortName).join(' & ');
+      final pronoun = tied.length == 2 ? 'Both' : 'All ${tied.length}';
+      return RewardRecommendation(
+        recommendedCard: null,
+        estimates: estimates,
+        verdictTitle: 'Tie: $tiedNames',
+        verdictSubtitle:
+            '$pronoun earn ₹${top.rewardValueInr.toStringAsFixed(2)} (${top.effectiveRatePercent.toStringAsFixed(2)}%). Use whichever card you prefer.',
+        savingsDifferenceInr: 0,
+      );
+    }
 
     final subtitle = estimates.length == 1
         ? 'Earns ${top.rewardSummary} on ${top.card.shortName}.'
         : secondValue == 0
             ? 'Earns ${top.rewardSummary} while other active cards earn ₹0 here.'
-            : diff == 0
-                ? 'Tied on rewards at ₹${top.rewardValueInr.toStringAsFixed(2)}.'
-                : 'Earns ₹${diff.toStringAsFixed(2)} more than ${estimates[1].card.shortName}.';
+            : 'Earns ₹${diff.toStringAsFixed(2)} more than ${estimates[1].card.shortName}.';
 
     return RewardRecommendation(
       recommendedCard: top.card,
