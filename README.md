@@ -10,20 +10,26 @@ A modern, offline-first Flutter app for tracking monthly expenses against your s
 - **Always-On App Lock:** Protects your financial data on launch and when returning from background after a **30-second grace period** using **Fingerprint / Biometrics** with automatic **Device PIN / Pattern** fallback (`local_auth`).
 - **100% Offline Storage:** All data stays locally on your device via `shared_preferences` (no backend, no analytics, no ads). See [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 
-### 2. Two-Tab Floating Capsule Navigation
+### 2. Three-Tab Floating Capsule Navigation
 1. **Expenses Tab**
    - **Month & Year Selector:** Defaults to the current month, with quick month switching, a `Today` pill, and a bottom-sheet Month/Year picker.
-   - **Hero Budget Card:** Live animated **Remaining Balance** / **Over Budget**, **Hide Summary** privacy toggle (eye icon), **Monthly Salary** input, **Additional Income** sheet (`Stock Profit`, `Dividend`, `Bonus`, `Freelance`, `Other`), **Total Expenses**, **Checked Paid**, and utilization progress bar.
-   - **Collapsible Spending Breakdown Donut Chart:** Animated category-wise chart with percentage legend.
+   - **Hero Budget Card:** Live animated **Remaining Balance** / **Over Budget**, **Hide Summary** privacy toggle (eye icon), **Monthly Salary** input, **Additional Income** sheet (`Stock Profit`, `Dividend`, `Bonus`, `Freelance`, `Other`), true **Total Expenses** (excluding savings), **Saved**, **Checked Paid**, savings rate, and utilization progress bar.
+   - **Collapsible Spending Breakdown Donut Chart:** Animated category-wise chart with percentage legend and Expenses vs Savings split pills.
    - **Inline `+` / `−` Calculator:** Type expressions like `5000+2000-500` directly in salary, category, subcategory, income, and reward inputs with live `= ₹...` previews and quick-math pills.
-   - **Modular Checklist & Bottom-Sheet Entry:** `All | Pending` filter pill, inline `Mark as Paid` toggle inside sheets, and subcategory splitting (`EMI`, `Prepayment`, `Savings`, `Bills & utilities`, `Living & Groceries`, `Health & Insurance`, `Others` by default).
+   - **Modular Checklist & Bottom-Sheet Entry:** `All | Pending` filter pill, inline `Mark as Paid` toggle inside sheets, `Savings` badges, and subcategory splitting (`EMI`, `Prepayment`, `Savings`, `Bills & utilities`, `Living & Groceries`, `Health & Insurance`, `Others` by default).
    - **Smart Carry-Forward:**
      - **Monthly:** Carries forward every month (e.g., `EMI`, `Savings`, `House maintenance`, `Gas bill`, `Grocery`, `Parents`).
      - **Alternate Month:** Carries forward every 2nd month (e.g., `EB bill`).
      - **One-Time:** Resets to `₹0` each new month (e.g., `Prepayment`, `Fuel`, `Living → Others`).
      - **Historical Snapshots:** Past saved months stay intact when you edit your template.
 
-2. **Credit Rewards Tab**
+2. **Insights Tab**
+   - **Range Selector:** Filter analytics across `3M`, `6M`, `12M`, and `All` saved months.
+   - **Net Savings Rate Hero Card:** Shows true savings rate `(Income − Expenses) / Income`, allocated savings rate, trailing average, MoM delta, and Privacy Mode masking.
+   - **Monthly Trend Chart:** Grouped bar chart comparing **Income**, **Expenses**, and **Savings** across months.
+   - **Category History Drill-Down:** Tap any category to inspect its month-by-month bars, total, average, and paid status.
+
+3. **Rewards Tab**
    - **Quick-Pick Merchant Pills + Searchable Sheet:** Pick top merchants (`Flipkart`, `Amazon`, `Myntra`, `Dining & Groceries`, `Bills & Utilities`, `General Online`) or search all 19 merchant categories.
    - **Built-In Cards:**
      - **Axis Bank Flipkart:** 7.5% Myntra, 5% Flipkart & Cleartrip (₹4,000/quarter cap each), 4% Preferred Partners, 1% general; 0% on utilities, insurance, fuel, rent, gold, gift cards, EMI, and UPI.
@@ -33,7 +39,7 @@ A modern, offline-first Flutter app for tracking monthly expenses against your s
 
 ### 3. Personalize App (`SettingsPage`)
 Open via the top-right tune icon:
-- **Expense Categories:** Add, edit, or delete (with Undo) categories, icons, subcategories, colors, and carry-forward rules (or Reset with confirmation).
+- **Expense Categories:** Add, edit, or delete (with Undo) categories, type (**Expense** | **Savings**), icons, subcategories, colors, and carry-forward rules (or Reset with confirmation).
 - **My Credit Cards:** Enable/disable cards, remove custom cards (with Undo), or **Add Card via AI Prompt** (generates a structured prompt for Gemini / ChatGPT and strictly validates the imported JSON).
 - **Backup & Restore:** Export/import full local `.json` backups (Save file, Share file, or Copy/Paste JSON) with **Merge** and **Replace All** modes.
 - **Appearance:** Switch between **Auto** (System Default), **Light**, and **Dark** themes.

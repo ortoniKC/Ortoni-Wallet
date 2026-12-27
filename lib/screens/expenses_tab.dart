@@ -66,6 +66,9 @@ class ExpensesTabState extends State<ExpensesTab> {
     }
   }
 
+  /// Reloads the persisted privacy toggle when returning from other tabs.
+  Future<void> reloadHideSummary() => _loadHideSummary();
+
   Future<void> _loadHideSummary() async {
     final hidden = await widget.storageService.loadHideSummary();
     if (!mounted) return;
@@ -748,28 +751,58 @@ class ExpensesTabState extends State<ExpensesTab> {
 
           const SizedBox(height: 16),
 
-          // Stats Row
+          // Stats Row (true Expenses vs Saved — keeping Savings out of Expenses)
           Row(
             children: [
               Expanded(
                 child: _HeroStatPill(
                   label: 'Total Expenses',
-                  value: _record.totalAllocated,
+                  value: _record.totalExpenses,
                   hidden: _hideSummary,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _HeroStatPill(
-                  label: 'Checked Paid',
-                  value: _record.totalChecked,
+                  label: 'Saved',
+                  value: _record.totalSavings,
                   hidden: _hideSummary,
                 ),
               ),
             ],
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(
+                _hideSummary
+                    ? 'Checked Paid: ₹ ••••'
+                    : 'Checked Paid: ${_currencyFormat.format(_record.totalChecked)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (!_hideSummary && _record.totalIncome > 0)
+                Text(
+                  'Savings rate: ${(_record.netSavingsRate * 100).toStringAsFixed(0)}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: const Color(0xFF5EEAD4),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: TweenAnimationBuilder<double>(
@@ -894,6 +927,17 @@ class ExpensesTabState extends State<ExpensesTab> {
                             color: colorScheme.onSurfaceVariant,
                           ),
                         ],
+                        if (item.isSavings) ...[
+                          const SizedBox(width: 6),
+                          const Flexible(
+                            child: FintechPill(
+                              label: 'Savings',
+                              compact: true,
+                              selected: true,
+                              accentColor: Color(0xFF10B981),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -925,38 +969,44 @@ class ExpensesTabState extends State<ExpensesTab> {
                 ),
               ),
               const SizedBox(width: 10),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: item.amount > 0
-                      ? accentColor.withValues(alpha: 0.09)
-                      : colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 112),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: item.amount > 0
+                        ? accentColor.withValues(alpha: 0.09)
+                        : colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _hideSummary
+                        ? Text(
+                            '₹ ••••',
+                            key: Key('amount_display_${item.categoryId}'),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                              color: item.amount > 0
+                                  ? colorScheme.onSurface
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          )
+                        : AnimatedCurrencyText(
+                            key: Key('amount_display_${item.categoryId}'),
+                            value: item.amount,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: item.amount > 0
+                                  ? colorScheme.onSurface
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
                 ),
-                child: _hideSummary
-                    ? Text(
-                        '₹ ••••',
-                        key: Key('amount_display_${item.categoryId}'),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.0,
-                          color: item.amount > 0
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      )
-                    : AnimatedCurrencyText(
-                        key: Key('amount_display_${item.categoryId}'),
-                        value: item.amount,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: item.amount > 0
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
               ),
             ],
           ),

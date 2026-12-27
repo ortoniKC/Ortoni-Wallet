@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ortoni_wallet/main.dart';
+import 'package:ortoni_wallet/models/expense_models.dart';
 import 'package:ortoni_wallet/services/biometric_auth_service.dart';
 import 'package:ortoni_wallet/services/expense_storage_service.dart';
 
@@ -33,7 +34,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('OrtoniWalletApp has 2 tabs, system theme default, and checklist categories',
+  testWidgets('OrtoniWalletApp has 3 tabs, system theme default, and checklist categories',
       (WidgetTester tester) async {
     final storage = ExpenseStorageService();
     await tester.pumpWidget(_buildTestApp(storage));
@@ -43,9 +44,10 @@ void main() {
     expect(find.text('Ortoni Wallet'), findsOneWidget);
     expect(find.text('November 2026'), findsOneWidget);
 
-    // Exactly 2 navigation destinations
+    // Exactly 3 navigation destinations
     expect(find.text('Expenses'), findsOneWidget);
-    expect(find.text('Credit Rewards'), findsOneWidget);
+    expect(find.text('Insights'), findsOneWidget);
+    expect(find.text('Rewards'), findsOneWidget);
 
     expect(find.byKey(const Key('expense_breakdown_chart')), findsOneWidget);
 
@@ -55,14 +57,14 @@ void main() {
     expect(find.text('Prepayment'), findsOneWidget);
 
     await _scrollTo(tester, find.text('Others'));
-    expect(find.text('Savings'), findsOneWidget);
+    expect(find.text('Savings'), findsWidgets);
     expect(find.text('Bills & utilities'), findsOneWidget);
     expect(find.text('Living & Groceries'), findsOneWidget);
     expect(find.text('Health & Insurance'), findsOneWidget);
     expect(find.text('Others'), findsOneWidget);
 
-    // Switch to Credit Rewards tab
-    await tester.tap(find.text('Credit Rewards'));
+    // Switch to Rewards tab
+    await tester.tap(find.text('Rewards'));
     await tester.pumpAndSettle();
 
     expect(find.text('Use Axis Bank Flipkart Card'), findsOneWidget);
@@ -656,7 +658,7 @@ void main() {
     await tester.pumpWidget(_buildTestApp(storage));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Credit Rewards'));
+    await tester.tap(find.text('Rewards'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('reward_amount_input')), '12345');
@@ -664,7 +666,7 @@ void main() {
 
     await tester.tap(find.text('Expenses'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Credit Rewards'));
+    await tester.tap(find.text('Rewards'));
     await tester.pumpAndSettle();
 
     final field = tester.widget<TextField>(
@@ -673,7 +675,61 @@ void main() {
     expect(field.controller?.text, '12345');
   });
 
-  testWidgets('Renders Expenses and Credit Rewards without overflow at 320px and 1.6x text scale',
+  testWidgets('InsightsTab shows empty state, then renders multi-month trends and category history',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Insights'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('insights_empty_state')), findsOneWidget);
+
+    // Save two months of data and reload via Expenses -> Insights switch.
+    var oct = MonthlyExpenseRecord(year: 2026, month: 10, salary: 100000);
+    oct = oct.updateItem(
+      oct.items.firstWhere((i) => i.categoryId == 'emi').copyWith(amount: 25000, isChecked: true),
+    );
+    oct = oct.updateItem(
+      oct.items.firstWhere((i) => i.categoryId == 'savings').copyWith(amount: 20000, isChecked: true),
+    );
+    var nov = MonthlyExpenseRecord(year: 2026, month: 11, salary: 100000);
+    nov = nov.updateItem(
+      nov.items.firstWhere((i) => i.categoryId == 'emi').copyWith(amount: 20000, isChecked: true),
+    );
+    nov = nov.updateItem(
+      nov.items.firstWhere((i) => i.categoryId == 'savings').copyWith(amount: 25000, isChecked: true),
+    );
+    await storage.saveMonthRecord(oct);
+    await storage.saveMonthRecord(nov);
+
+    await tester.tap(find.text('Expenses'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Insights'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('insights_empty_state')), findsNothing);
+    expect(find.byKey(const Key('monthly_trend_chart')), findsOneWidget);
+    expect(find.text('80.0%'), findsOneWidget); // (100k - 20k) / 100k
+
+    // Toggle privacy mode on Insights tab.
+    await tester.tap(find.byKey(const Key('insights_privacy_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hidden_trend_chart')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('insights_privacy_btn')));
+    await tester.pumpAndSettle();
+
+    // Open category history drill-down sheet.
+    await _scrollTo(tester, find.byKey(const Key('history_tile_emi')));
+    await tester.tap(find.byKey(const Key('history_tile_emi')));
+    await tester.pumpAndSettle();
+    expect(find.text('Oct 2026'), findsOneWidget);
+    expect(find.text('Nov 2026'), findsOneWidget);
+  });
+
+  testWidgets('Renders Expenses, Insights, and Rewards without overflow at 320px and 1.6x text scale',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(320, 740);
     tester.view.devicePixelRatio = 1.0;
@@ -684,6 +740,14 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final storage = ExpenseStorageService();
+    var nov = MonthlyExpenseRecord(year: 2026, month: 11, salary: 100000);
+    nov = nov.updateItem(
+      nov.items.firstWhere((i) => i.categoryId == 'emi').copyWith(amount: 25000),
+    );
+    nov = nov.updateItem(
+      nov.items.firstWhere((i) => i.categoryId == 'savings').copyWith(amount: 15000),
+    );
+    await storage.saveMonthRecord(nov);
 
     await tester.pumpWidget(
       MediaQuery(
@@ -697,7 +761,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Credit Rewards'));
+    await tester.tap(find.text('Insights'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Rewards'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

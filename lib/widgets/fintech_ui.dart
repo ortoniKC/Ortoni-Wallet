@@ -452,7 +452,8 @@ class FloatingPillNavBar extends StatelessWidget {
 
   static const _destinations = [
     (label: 'Expenses', icon: Icons.checklist_rounded),
-    (label: 'Credit Rewards', icon: Icons.credit_score_rounded),
+    (label: 'Insights', icon: Icons.insights_rounded),
+    (label: 'Rewards', icon: Icons.credit_score_rounded),
   ];
 
   @override
@@ -464,7 +465,7 @@ class FloatingPillNavBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(999),
           child: BackdropFilter(
@@ -524,25 +525,25 @@ class FloatingPillNavBar extends StatelessWidget {
                                 child: Center(
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
+                                      horizontal: 4,
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Icon(
                                           dest.icon,
-                                          size: 19,
+                                          size: 18,
                                           color: isSelected
                                               ? colorScheme.onPrimary
                                               : colorScheme.onSurfaceVariant,
                                         ),
-                                        const SizedBox(width: 6),
+                                        const SizedBox(width: 4),
                                         Flexible(
                                           child: Text(
                                             dest.label,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.labelLarge
+                                            style: theme.textTheme.labelMedium
                                                 ?.copyWith(
                                               color: isSelected
                                                   ? colorScheme.onPrimary

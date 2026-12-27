@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../services/expense_storage_service.dart';
 import '../widgets/fintech_ui.dart';
 import 'expenses_tab.dart';
+import 'insights_tab.dart';
 import 'rewards_tab.dart';
 import 'settings_page.dart';
 
@@ -27,6 +28,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ExpensesTabState> _expensesTabKey =
       GlobalKey<ExpensesTabState>();
+  final GlobalKey<InsightsTabState> _insightsTabKey =
+      GlobalKey<InsightsTabState>();
   int _selectedIndex = 0;
   int _settingsVersion = 0;
 
@@ -49,6 +52,20 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _selectTab(int index) async {
+    if (index == _selectedIndex) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    if (index == 1) {
+      await _expensesTabKey.currentState?.flushPendingSalarySave();
+      await _insightsTabKey.currentState?.reload();
+    } else if (index == 0) {
+      await _expensesTabKey.currentState?.reloadHideSummary();
+    }
+    if (!mounted) return;
+    setState(() => _selectedIndex = index);
   }
 
   @override
@@ -102,6 +119,11 @@ class _HomeScreenState extends State<HomeScreen> {
             initialDate: widget.initialDate,
             settingsVersion: _settingsVersion,
           ),
+          InsightsTab(
+            key: _insightsTabKey,
+            storageService: widget.storageService,
+            settingsVersion: _settingsVersion,
+          ),
           RewardsTab(
             key: const ValueKey('rewards_tab'),
             storageService: widget.storageService,
@@ -111,12 +133,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       bottomNavigationBar: FloatingPillNavBar(
         selectedIndex: _selectedIndex,
-        onSelected: (index) {
-          if (index == _selectedIndex) return;
-          FocusManager.instance.primaryFocus?.unfocus();
-          HapticFeedback.selectionClick();
-          setState(() => _selectedIndex = index);
-        },
+        onSelected: _selectTab,
       ),
     );
   }

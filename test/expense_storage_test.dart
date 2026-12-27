@@ -481,5 +481,56 @@ void main() {
       final jan = await storage.loadMonthWithCarryForward(2027, 1);
       expect(jan.record.items.first.amount, 1800);
     });
+
+    test('loadAllMonthlyRecords sorts chronologically and skips corrupt entries',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'monthly_expense_2026-09': '{broken',
+      });
+      final storage = ExpenseStorageService();
+      await storage.saveMonthRecord(
+        MonthlyExpenseRecord(year: 2026, month: 11, salary: 100000),
+      );
+      await storage.saveMonthRecord(
+        MonthlyExpenseRecord(year: 2026, month: 8, salary: 90000),
+      );
+
+      final all = await storage.loadAllMonthlyRecords();
+      expect(all.map((r) => r.monthKey).toList(), ['2026-08', '2026-11']);
+    });
+
+    test('v1 backup without categoryType migrates Savings category automatically',
+        () {
+      const v1Backup = '''
+{
+  "app": "ortoni_wallet",
+  "version": 1,
+  "expenseTemplate": [
+    {"id": "emi", "label": "EMI", "subtitle": "Loans"},
+    {"id": "savings", "label": "Savings", "subtitle": "SIPs"}
+  ],
+  "creditCards": [],
+  "monthlyRecords": [
+    {
+      "year": 2026,
+      "month": 10,
+      "salary": 100000,
+      "items": [
+        {"categoryId": "emi", "amount": 25000},
+        {"categoryId": "savings", "amount": 20000}
+      ]
+    }
+  ]
+}
+''';
+      final parsed = AppBackupData.parseJsonString(v1Backup);
+      expect(parsed.version, 1);
+      expect(
+        parsed.expenseTemplate.firstWhere((c) => c.id == 'savings').categoryType,
+        CategoryType.savings,
+      );
+      expect(parsed.monthlyRecords.first.totalExpenses, 25000);
+      expect(parsed.monthlyRecords.first.totalSavings, 20000);
+    });
   });
 }

@@ -39,7 +39,7 @@ ThemeMode _themeModeFromString(String? value) => switch (value) {
 /// Complete portable snapshot of Ortoni Wallet settings, cards, and monthly history.
 class AppBackupData {
   const AppBackupData({
-    this.version = 1,
+    this.version = 2,
     required this.exportedAt,
     required this.themeMode,
     this.hideSummary,
@@ -595,14 +595,12 @@ class ExpenseStorageService {
     await prefs.setBool(_hideSummaryKey, hide);
   }
 
-  /// Exports all historical monthly records, expense category template,
-  /// credit card rules, privacy toggle, and theme preference into a portable [AppBackupData].
-  Future<AppBackupData> exportBackup() async {
+  Future<({List<MonthlyExpenseRecord> records, int skippedCorrupt})>
+      _loadAllRecordsWithDiagnostics({
+    List<CategoryConfig>? templateFallback,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    final template = await loadExpenseTemplate();
-    final cards = await loadCreditCards();
-    final themeMode = await loadThemeMode();
-    final hideSummary = await loadHideSummary();
+    final template = templateFallback ?? await loadExpenseTemplate();
 
     final recordKeys = prefs
         .getKeys()
@@ -624,10 +622,30 @@ class ExpenseStorageService {
         );
       } catch (e) {
         skippedCorrupt += 1;
-        debugPrint('ExpenseStorageService: skipped corrupt $key on export ($e)');
-        continue;
+        debugPrint('ExpenseStorageService: skipped corrupt $key ($e)');
       }
     }
+
+    records.sort((a, b) => a.monthKey.compareTo(b.monthKey));
+    return (records: records, skippedCorrupt: skippedCorrupt);
+  }
+
+  /// Loads all saved monthly records sorted chronologically (oldest to newest).
+  Future<List<MonthlyExpenseRecord>> loadAllMonthlyRecords() async {
+    final result = await _loadAllRecordsWithDiagnostics();
+    return result.records;
+  }
+
+  /// Exports all historical monthly records, expense category template,
+  /// credit card rules, privacy toggle, and theme preference into a portable [AppBackupData].
+  Future<AppBackupData> exportBackup() async {
+    final template = await loadExpenseTemplate();
+    final cards = await loadCreditCards();
+    final themeMode = await loadThemeMode();
+    final hideSummary = await loadHideSummary();
+    final loaded = await _loadAllRecordsWithDiagnostics(
+      templateFallback: template,
+    );
 
     return AppBackupData(
       exportedAt: DateTime.now(),
@@ -635,8 +653,8 @@ class ExpenseStorageService {
       hideSummary: hideSummary,
       expenseTemplate: template,
       creditCards: cards,
-      monthlyRecords: records,
-      skippedCorruptCount: skippedCorrupt,
+      monthlyRecords: loaded.records,
+      skippedCorruptCount: loaded.skippedCorrupt,
     );
   }
 

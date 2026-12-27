@@ -296,9 +296,12 @@ class _SettingsPageState extends State<SettingsPage> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        cat.subcategories.isEmpty
-                            ? cat.recurrence.label
-                            : '${cat.subcategories.length} subcategories • ${cat.recurrence.label}',
+                        [
+                          if (cat.isSavings) 'Savings',
+                          if (cat.subcategories.isNotEmpty)
+                            '${cat.subcategories.length} subcategories',
+                          cat.recurrence.label,
+                        ].join(' • '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -617,6 +620,7 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
   late String _iconKey;
   late int _colorValue;
   late RecurrenceRule _recurrence;
+  late CategoryType _categoryType;
   RecurrenceRule _newSubRecurrence = RecurrenceRule.monthly;
   late List<SubcategoryConfig> _subcategories;
 
@@ -629,6 +633,7 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
     _iconKey = e?.iconKey ?? 'others';
     _colorValue = e?.colorValue ?? expenseColorPalette.first;
     _recurrence = e?.recurrence ?? RecurrenceRule.monthly;
+    _categoryType = e?.categoryType ?? CategoryType.expense;
     _subcategories = List<SubcategoryConfig>.from(e?.subcategories ?? []);
   }
 
@@ -687,6 +692,7 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
         iconKey: _iconKey,
         colorValue: _colorValue,
         recurrence: _recurrence,
+        categoryType: _categoryType,
         subcategories: _subcategories,
       ),
     );
@@ -730,6 +736,31 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
                   TextField(
                     controller: _subtitleCtrl,
                     decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Category Type',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FintechSegmentedControl<CategoryType>(
+                    key: const Key('cat_type_segmented_control'),
+                    selected: _categoryType,
+                    items: const [
+                      (
+                        value: CategoryType.expense,
+                        label: 'Expense',
+                        icon: Icons.receipt_long_rounded,
+                      ),
+                      (
+                        value: CategoryType.savings,
+                        label: 'Savings',
+                        icon: Icons.savings_rounded,
+                      ),
+                    ],
+                    onChanged: (type) => setState(() => _categoryType = type),
                   ),
                   const SizedBox(height: 14),
                   Text(

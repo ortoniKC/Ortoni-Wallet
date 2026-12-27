@@ -95,6 +95,54 @@ void main() {
       expect(decoded.items.first.label, 'EMI');
       expect(decoded.items.first.amount, 12000);
       expect(decoded.items.first.subcategories.length, 3);
+      expect(decoded.items.first.categoryType, CategoryType.expense);
+    });
+
+    test('separates Savings from true Expenses and computes savings rates', () {
+      var record = MonthlyExpenseRecord(year: 2026, month: 11, salary: 100000);
+      record = record.updateItem(
+        record.items.firstWhere((i) => i.categoryId == 'emi').copyWith(amount: 30000),
+      );
+      record = record.updateItem(
+        record.items.firstWhere((i) => i.categoryId == 'savings').copyWith(amount: 20000),
+      );
+
+      expect(record.totalAllocated, 50000);
+      expect(record.totalExpenses, 30000);
+      expect(record.totalSavings, 20000);
+      expect(record.remainingBalance, 50000);
+      expect(record.allocatedSavingsRate, 0.20);
+      expect(record.netSavingsRate, 0.70);
+    });
+
+    test('infers Savings categoryType on legacy JSON while honoring explicit override', () {
+      final legacy = MonthlyExpenseRecord.fromJson({
+        'year': 2026,
+        'month': 5,
+        'salary': 80000,
+        'items': [
+          {'categoryId': 'savings', 'label': 'Savings', 'amount': 15000},
+          {'categoryId': 'sip_fund', 'label': 'Monthly SIP', 'amount': 10000},
+        ],
+      });
+      expect(legacy.totalSavings, 25000);
+      expect(legacy.totalExpenses, 0);
+
+      final overridden = MonthlyExpenseRecord.fromJson({
+        'year': 2026,
+        'month': 5,
+        'salary': 80000,
+        'items': [
+          {
+            'categoryId': 'savings',
+            'label': 'Savings',
+            'categoryType': 'expense',
+            'amount': 15000,
+          },
+        ],
+      });
+      expect(overridden.totalSavings, 0);
+      expect(overridden.totalExpenses, 15000);
     });
   });
 }

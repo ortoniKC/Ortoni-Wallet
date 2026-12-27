@@ -285,6 +285,32 @@ class _ExpenseBreakdownDonutChartState
                           ),
                   ),
           ),
+          if (isExpanded && total > 0 && widget.record.totalSavings > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  FintechPill(
+                    label: widget.hideAmounts
+                        ? 'Expenses: ₹ ••••'
+                        : 'Expenses: ${((widget.record.totalExpenses / total) * 100).toStringAsFixed(0)}%',
+                    compact: true,
+                    accentColor: const Color(0xFFF43F5E),
+                    selected: true,
+                  ),
+                  FintechPill(
+                    label: widget.hideAmounts
+                        ? 'Savings: ₹ ••••'
+                        : 'Savings: ${((widget.record.totalSavings / total) * 100).toStringAsFixed(0)}%',
+                    compact: true,
+                    accentColor: const Color(0xFF10B981),
+                    selected: true,
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
