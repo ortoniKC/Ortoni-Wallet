@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -6,8 +7,10 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/credit_card_models.dart';
 import '../models/expense_models.dart';
+import '../models/reminder_models.dart';
 import '../services/ai_card_prompt_service.dart';
 import '../services/expense_storage_service.dart';
+import '../services/notification_service.dart';
 import '../utils/backup_file_helper.dart';
 import '../widgets/fintech_ui.dart';
 import 'about_page.dart';
@@ -15,7 +18,9 @@ import 'about_page.dart';
 /// Full-screen Settings page with zero stacked popups:
 /// 1. Expense Categories & Recurrence Rules
 /// 2. My Credit Cards (Toggle / AI Prompt Import)
-/// 3. Appearance (Auto | Light | Dark) at the bottom
+/// 3. Backup & Restore
+/// 4. Reminders (opt-in local notifications)
+/// 5. Appearance (Auto | Light | Dark) at the bottom
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -23,10 +28,12 @@ class SettingsPage extends StatefulWidget {
     required this.themeMode,
     required this.onThemeModeChanged,
     required this.onChanged,
+    this.notificationService,
     this.initialDate,
   });
 
   final ExpenseStorageService storageService;
+  final NotificationService? notificationService;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final VoidCallback onChanged;
@@ -40,7 +47,21 @@ class _SettingsPageState extends State<SettingsPage> {
   late ThemeMode _themeMode;
   List<CategoryConfig> _template = [];
   List<CreditCardRuleConfig> _cards = [];
+  ReminderSettings _reminders = const ReminderSettings();
+  DateTime? _lastBackupAt;
   bool _loading = true;
+
+  NotificationService get _notificationService =>
+      widget.notificationService ?? LocalNotificationService.instance;
+
+  void _syncRemindersInBackground() {
+    unawaited(
+      _notificationService.syncReminders(
+        widget.storageService,
+        referenceDate: widget.initialDate,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -52,12 +73,41 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _loadAll() async {
     final template = await widget.storageService.loadExpenseTemplate();
     final cards = await widget.storageService.loadCreditCards();
+    final reminders = await widget.storageService.loadReminderSettings();
+    final lastBackupAt = await widget.storageService.loadLastBackupAt();
     if (!mounted) return;
     setState(() {
       _template = template;
       _cards = cards;
+      _reminders = reminders;
+      _lastBackupAt = lastBackupAt;
       _loading = false;
     });
+  }
+
+  Future<void> _saveReminders(
+    ReminderSettings next, {
+    bool requestPermission = false,
+  }) async {
+    if (requestPermission) {
+      final granted = await _notificationService.requestPermission();
+      if (!mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Notification permission denied. Enable it in Android Settings to use reminders.',
+              ),
+            ),
+          );
+        return;
+      }
+    }
+    setState(() => _reminders = next);
+    await widget.storageService.saveReminderSettings(next);
+    _syncRemindersInBackground();
   }
 
   Future<void> _saveTemplate(
@@ -74,6 +124,7 @@ class _SettingsPageState extends State<SettingsPage> {
       next,
     );
     widget.onChanged();
+    _syncRemindersInBackground();
     final currentMonthSaved = await widget.storageService.hasSavedMonth(
       refDate.year,
       refDate.month,
@@ -217,7 +268,16 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _ExportBackupSheet(backup: backup),
+      builder: (_) => _ExportBackupSheet(
+        backup: backup,
+        storageService: widget.storageService,
+        onBackupExported: (exportedAt) {
+          if (mounted) {
+            setState(() => _lastBackupAt = exportedAt);
+          }
+          _syncRemindersInBackground();
+        },
+      ),
     );
   }
 
@@ -237,6 +297,7 @@ class _SettingsPageState extends State<SettingsPage> {
     widget.onChanged();
     setState(() => _themeMode = persistedTheme);
     await _loadAll();
+    _syncRemindersInBackground();
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -298,6 +359,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       subtitle: Text(
                         [
                           if (cat.isSavings) 'Savings',
+                          if (cat.dueDayOfMonth != null)
+                            'Due ${formatOrdinalDay(cat.dueDayOfMonth!)}',
                           if (cat.subcategories.isNotEmpty)
                             '${cat.subcategories.length} subcategories',
                           cat.recurrence.label,
@@ -450,8 +513,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           'Export Backup',
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
-                        subtitle: const Text(
-                          'Save or share a .json backup file',
+                        subtitle: Text(
+                          _lastBackupAt != null
+                              ? 'Last backup: ${DateFormat('d MMM yyyy').format(_lastBackupAt!)}'
+                              : 'Save or share a .json backup file',
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
                       ),
@@ -494,7 +559,167 @@ class _SettingsPageState extends State<SettingsPage> {
 
                 const SizedBox(height: 28),
 
-                // Section 4 (Bottom): Appearance Theme Toggle
+                // Section 4: Reminders (opt-in local Android notifications)
+                const _SectionHeader(
+                  title: 'Reminders',
+                  subtitle:
+                      'Opt-in local notifications. Exact amounts stay hidden when Privacy Mode is on.',
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  key: const Key('reminders_card'),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FintechToggleRow(
+                        key: const Key('reminder_bills_switch'),
+                        title: 'Bill Due Reminders',
+                        subtitle:
+                            'Notify before unpaid categories with a due day',
+                        value: _reminders.billRemindersEnabled,
+                        onChanged: (enabled) => _saveReminders(
+                          _reminders.copyWith(billRemindersEnabled: enabled),
+                          requestPermission: enabled,
+                        ),
+                      ),
+                      if (_reminders.billRemindersEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final d in const [0, 1, 2, 3])
+                                    FintechPill(
+                                      label: d == 0
+                                          ? 'On due day'
+                                          : '${d}d before',
+                                      compact: true,
+                                      selected: _reminders.leadDays == d,
+                                      onTap: () => _saveReminders(
+                                        _reminders.copyWith(leadDays: d),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                key: const Key('reminder_time_btn'),
+                                onPressed: () async {
+                                  final picked = await showTimePicker(
+                                    context: context,
+                                    initialTime: TimeOfDay(
+                                      hour: _reminders.hour,
+                                      minute: _reminders.minute,
+                                    ),
+                                  );
+                                  if (picked == null || !mounted) return;
+                                  await _saveReminders(
+                                    _reminders.copyWith(
+                                      hour: picked.hour,
+                                      minute: picked.minute,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.schedule_rounded,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  'Time: ${TimeOfDay(hour: _reminders.hour, minute: _reminders.minute).format(context)}',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.35),
+                      ),
+                      FintechToggleRow(
+                        key: const Key('reminder_month_start_switch'),
+                        title: 'Month-Start Rollover',
+                        subtitle:
+                            'Remind on the ${formatOrdinalDay(_reminders.monthStartDay)} to review carried-forward bills',
+                        value: _reminders.monthStartEnabled,
+                        onChanged: (enabled) => _saveReminders(
+                          _reminders.copyWith(monthStartEnabled: enabled),
+                          requestPermission: enabled,
+                        ),
+                      ),
+                      if (_reminders.monthStartEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final day in const [1, 2, 5, 10])
+                                FintechPill(
+                                  label: formatOrdinalDay(day),
+                                  compact: true,
+                                  selected: _reminders.monthStartDay == day,
+                                  onTap: () => _saveReminders(
+                                    _reminders.copyWith(monthStartDay: day),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.35),
+                      ),
+                      FintechToggleRow(
+                        key: const Key('reminder_backup_switch'),
+                        title: 'Periodic Backup Reminder',
+                        subtitle:
+                            'Every ${_reminders.backupIntervalDays} days since your last backup',
+                        value: _reminders.backupReminderEnabled,
+                        onChanged: (enabled) => _saveReminders(
+                          _reminders.copyWith(backupReminderEnabled: enabled),
+                          requestPermission: enabled,
+                        ),
+                      ),
+                      if (_reminders.backupReminderEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final interval in const [14, 30, 60])
+                                FintechPill(
+                                  label: '${interval}d',
+                                  compact: true,
+                                  selected:
+                                      _reminders.backupIntervalDays == interval,
+                                  onTap: () => _saveReminders(
+                                    _reminders.copyWith(
+                                      backupIntervalDays: interval,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                // Section 5 (Bottom): Appearance Theme Toggle
                 const _SectionHeader(
                   title: 'Appearance',
                   subtitle: 'Choose Auto (system default), Light, or Dark mode.',
@@ -621,6 +846,7 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
   late int _colorValue;
   late RecurrenceRule _recurrence;
   late CategoryType _categoryType;
+  int? _dueDayOfMonth;
   RecurrenceRule _newSubRecurrence = RecurrenceRule.monthly;
   late List<SubcategoryConfig> _subcategories;
 
@@ -634,6 +860,7 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
     _colorValue = e?.colorValue ?? expenseColorPalette.first;
     _recurrence = e?.recurrence ?? RecurrenceRule.monthly;
     _categoryType = e?.categoryType ?? CategoryType.expense;
+    _dueDayOfMonth = e?.dueDayOfMonth;
     _subcategories = List<SubcategoryConfig>.from(e?.subcategories ?? []);
   }
 
@@ -693,6 +920,7 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
         colorValue: _colorValue,
         recurrence: _recurrence,
         categoryType: _categoryType,
+        dueDayOfMonth: _dueDayOfMonth,
         subcategories: _subcategories,
       ),
     );
@@ -780,6 +1008,34 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
                         onTap: () => setState(() => _recurrence = rule),
                       );
                     }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Due Day of Month (Optional)',
+                      isDense: true,
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<int?>(
+                        key: const Key('cat_due_day_dropdown'),
+                        isExpanded: true,
+                        isDense: true,
+                        value: _dueDayOfMonth,
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('None'),
+                          ),
+                          for (var day = 1; day <= 31; day++)
+                            DropdownMenuItem<int?>(
+                              value: day,
+                              child: Text(formatOrdinalDay(day)),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _dueDayOfMonth = value),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -1105,13 +1361,25 @@ class _AiCardImportPageState extends State<_AiCardImportPage> {
 }
 
 class _ExportBackupSheet extends StatelessWidget {
-  const _ExportBackupSheet({required this.backup});
+  const _ExportBackupSheet({
+    required this.backup,
+    required this.storageService,
+    required this.onBackupExported,
+  });
 
   final AppBackupData backup;
+  final ExpenseStorageService storageService;
+  final ValueChanged<DateTime> onBackupExported;
 
   String get _fileName {
     final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
     return 'ortoni_wallet_backup_$dateTag.json';
+  }
+
+  Future<void> _recordExport() async {
+    final now = DateTime.now();
+    await storageService.saveLastBackupAt(now);
+    onBackupExported(now);
   }
 
   Future<void> _saveFile(BuildContext context) async {
@@ -1123,7 +1391,9 @@ class _ExportBackupSheet extends StatelessWidget {
         mimeType: 'application/json',
         dialogTitle: 'Save Ortoni Wallet Backup',
       );
-      if (savedUri == null || !context.mounted) return;
+      if (savedUri == null) return;
+      await _recordExport();
+      if (!context.mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Backup saved as $_fileName')),
@@ -1149,6 +1419,7 @@ class _ExportBackupSheet extends StatelessWidget {
           subject: 'Ortoni Wallet Backup ($dateTag)',
         ),
       );
+      await _recordExport();
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1161,6 +1432,7 @@ class _ExportBackupSheet extends StatelessWidget {
 
   Future<void> _copyJson(BuildContext context) async {
     await Clipboard.setData(ClipboardData(text: backup.toPrettyJsonString()));
+    await _recordExport();
     if (!context.mounted) return;
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1175,7 +1447,7 @@ class _ExportBackupSheet extends StatelessWidget {
 
     return FintechBottomSheetFrame(
       title: 'Export Backup',
-      subtitle: 'All historical expenses, categories, card rules & theme',
+      subtitle: 'Expenses, categories, goals, card rules & settings',
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Column(
@@ -1209,6 +1481,11 @@ class _ExportBackupSheet extends StatelessWidget {
                         label: '${backup.creditCards.length} cards',
                         compact: true,
                       ),
+                      if (backup.savingsGoals.isNotEmpty)
+                        FintechPill(
+                          label: '${backup.savingsGoals.length} goals',
+                          compact: true,
+                        ),
                     ],
                   ),
                   if (backup.skippedCorruptCount > 0) ...[
@@ -1425,6 +1702,11 @@ class _ImportBackupSheetState extends State<_ImportBackupSheet> {
                           label: '${parsed.creditCards.length} cards',
                           compact: true,
                         ),
+                        if (parsed.savingsGoals.isNotEmpty)
+                          FintechPill(
+                            label: '${parsed.savingsGoals.length} goals',
+                            compact: true,
+                          ),
                       ],
                     ),
                   ],

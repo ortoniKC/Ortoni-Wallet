@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense_models.dart';
+import '../models/reminder_models.dart';
 import '../services/expense_storage_service.dart';
+import '../services/notification_service.dart';
 import '../utils/amount_expression.dart';
 import '../widgets/expense_charts.dart';
 import '../widgets/fintech_ui.dart';
@@ -13,11 +15,13 @@ class ExpensesTab extends StatefulWidget {
   const ExpensesTab({
     super.key,
     required this.storageService,
+    this.notificationService,
     this.initialDate,
     this.settingsVersion = 0,
   });
 
   final ExpenseStorageService storageService;
+  final NotificationService? notificationService;
   final DateTime? initialDate;
   final int settingsVersion;
 
@@ -138,6 +142,18 @@ class ExpensesTabState extends State<ExpensesTab> {
     });
   }
 
+  NotificationService get _notificationService =>
+      widget.notificationService ?? LocalNotificationService.instance;
+
+  void _syncRemindersInBackground() {
+    unawaited(
+      _notificationService.syncReminders(
+        widget.storageService,
+        referenceDate: widget.initialDate,
+      ),
+    );
+  }
+
   Future<void> _saveRecord(MonthlyExpenseRecord updated) async {
     _salarySaveTimer?.cancel();
     _salarySaveTimer = null;
@@ -147,6 +163,7 @@ class ExpensesTabState extends State<ExpensesTab> {
       _carriedFromDate = null;
     });
     await widget.storageService.saveMonthRecord(updated);
+    _syncRemindersInBackground();
   }
 
   Future<void> _changeMonth(int delta) async {
@@ -560,7 +577,9 @@ class ExpensesTabState extends State<ExpensesTab> {
                       HapticFeedback.selectionClick();
                       final next = !_hideSummary;
                       setState(() => _hideSummary = next);
-                      widget.storageService.saveHideSummary(next);
+                      widget.storageService.saveHideSummary(next).then((_) {
+                        _syncRemindersInBackground();
+                      });
                     },
                     icon: Icon(
                       _hideSummary
@@ -853,6 +872,14 @@ class ExpensesTabState extends State<ExpensesTab> {
     final denominator = math.max(_record.totalAllocated, _record.totalIncome);
     final shareRatio =
         denominator > 0 ? (item.amount / denominator).clamp(0.0, 1.0) : 0.0;
+    final dueDay = (!item.isChecked && item.dueDayOfMonth != null)
+        ? clampDueDate(_record.year, _record.month, item.dueDayOfMonth!).day
+        : null;
+    final now = widget.initialDate ?? DateTime.now();
+    final isDueUrgent = dueDay != null &&
+        now.year == _record.year &&
+        now.month == _record.month &&
+        dueDay <= now.day;
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -927,17 +954,6 @@ class ExpensesTabState extends State<ExpensesTab> {
                             color: colorScheme.onSurfaceVariant,
                           ),
                         ],
-                        if (item.isSavings) ...[
-                          const SizedBox(width: 6),
-                          const Flexible(
-                            child: FintechPill(
-                              label: 'Savings',
-                              compact: true,
-                              selected: true,
-                              accentColor: Color(0xFF10B981),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -950,6 +966,31 @@ class ExpensesTabState extends State<ExpensesTab> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (item.isSavings || dueDay != null) ...[
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          if (item.isSavings)
+                            const FintechPill(
+                              label: 'Savings',
+                              compact: true,
+                              selected: true,
+                              accentColor: Color(0xFF10B981),
+                            ),
+                          if (dueDay != null)
+                            FintechPill(
+                              key: Key('due_badge_${item.categoryId}'),
+                              label: 'Due ${formatOrdinalDay(dueDay)}',
+                              compact: true,
+                              selected: isDueUrgent,
+                              accentColor:
+                                  isDueUrgent ? const Color(0xFFF43F5E) : null,
+                            ),
+                        ],
+                      ),
+                    ],
                     if (item.amount > 0 && shareRatio > 0) ...[
                       const SizedBox(height: 6),
                       ClipRRect(

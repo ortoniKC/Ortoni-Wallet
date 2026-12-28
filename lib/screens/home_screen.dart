@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/expense_storage_service.dart';
+import '../services/notification_service.dart';
 import '../widgets/fintech_ui.dart';
 import 'expenses_tab.dart';
 import 'insights_tab.dart';
@@ -13,12 +14,14 @@ class HomeScreen extends StatefulWidget {
     required this.storageService,
     required this.themeMode,
     required this.onThemeModeChanged,
+    this.notificationService,
     this.initialDate,
   });
 
   final ExpenseStorageService storageService;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
+  final NotificationService? notificationService;
   final DateTime? initialDate;
 
   @override
@@ -42,6 +45,7 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute<void>(
         builder: (_) => SettingsPage(
           storageService: widget.storageService,
+          notificationService: widget.notificationService,
           themeMode: widget.themeMode,
           onThemeModeChanged: widget.onThemeModeChanged,
           initialDate: _expensesTabKey.currentState?.selectedDate ??
@@ -116,6 +120,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ExpensesTab(
             key: _expensesTabKey,
             storageService: widget.storageService,
+            notificationService: widget.notificationService,
             initialDate: widget.initialDate,
             settingsVersion: _settingsVersion,
           ),

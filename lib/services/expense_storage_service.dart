@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/credit_card_models.dart';
 import '../models/expense_models.dart';
+import '../models/goal_models.dart';
+import '../models/reminder_models.dart';
 
 /// Result of loading a month's expense record, including optional carry-forward info.
 class LoadMonthResult {
@@ -36,16 +38,19 @@ ThemeMode _themeModeFromString(String? value) => switch (value) {
       _ => ThemeMode.system,
     };
 
-/// Complete portable snapshot of Ortoni Wallet settings, cards, and monthly history.
+/// Complete portable snapshot of Ortoni Wallet settings, cards, goals, reminders, and monthly history.
 class AppBackupData {
   const AppBackupData({
-    this.version = 2,
+    this.version = 3,
     required this.exportedAt,
     required this.themeMode,
     this.hideSummary,
     required this.expenseTemplate,
     required this.creditCards,
     required this.monthlyRecords,
+    this.savingsGoals = const [],
+    this.reminderSettings,
+    this.lastBackupAt,
     this.skippedCorruptCount = 0,
   });
 
@@ -56,6 +61,9 @@ class AppBackupData {
   final List<CategoryConfig> expenseTemplate;
   final List<CreditCardRuleConfig> creditCards;
   final List<MonthlyExpenseRecord> monthlyRecords;
+  final List<SavingsGoal> savingsGoals;
+  final ReminderSettings? reminderSettings;
+  final DateTime? lastBackupAt;
 
   /// Runtime count of corrupted local records skipped during export.
   final int skippedCorruptCount;
@@ -70,6 +78,12 @@ class AppBackupData {
         'expenseTemplate': expenseTemplate.map((c) => c.toJson()).toList(),
         'creditCards': creditCards.map((c) => c.toJson()).toList(),
         'monthlyRecords': monthlyRecords.map((r) => r.toJson()).toList(),
+        if (savingsGoals.isNotEmpty)
+          'savingsGoals': savingsGoals.map((g) => g.toJson()).toList(),
+        if (reminderSettings != null)
+          'reminderSettings': reminderSettings!.toJson(),
+        if (lastBackupAt != null)
+          'lastBackupAt': lastBackupAt!.toIso8601String(),
       };
 
   String toPrettyJsonString() =>
@@ -95,7 +109,8 @@ class AppBackupData {
 
     final hasKnownSection = decoded.containsKey('monthlyRecords') ||
         decoded.containsKey('expenseTemplate') ||
-        decoded.containsKey('creditCards');
+        decoded.containsKey('creditCards') ||
+        decoded.containsKey('savingsGoals');
     if (!hasKnownSection) {
       throw const FormatException(
         'Backup JSON is missing Ortoni Wallet data sections.',
@@ -173,6 +188,37 @@ class AppBackupData {
       }
     }
 
+    final rawGoals = decoded['savingsGoals'];
+    if (rawGoals != null && rawGoals is! List) {
+      throw const FormatException('savingsGoals must be a JSON list.');
+    }
+    final goalsMap = <String, SavingsGoal>{};
+    if (rawGoals is List) {
+      for (final entry in rawGoals) {
+        if (entry is! Map<String, dynamic>) {
+          throw const FormatException(
+            'Each goal in savingsGoals must be a JSON object.',
+          );
+        }
+        final goal = SavingsGoal.fromJson(entry);
+        goalsMap[goal.id] = goal;
+      }
+    }
+    final savingsGoals = goalsMap.values.toList();
+
+    final rawReminders = decoded['reminderSettings'];
+    if (rawReminders != null && rawReminders is! Map<String, dynamic>) {
+      throw const FormatException('reminderSettings must be a JSON object.');
+    }
+    final reminderSettings = rawReminders is Map<String, dynamic>
+        ? ReminderSettings.fromJson(rawReminders)
+        : null;
+
+    final rawLastBackup = decoded['lastBackupAt'];
+    final lastBackupAt = rawLastBackup != null
+        ? DateTime.tryParse(rawLastBackup.toString())
+        : null;
+
     return AppBackupData(
       version: version,
       exportedAt: exportedAt,
@@ -181,18 +227,24 @@ class AppBackupData {
       expenseTemplate: expenseTemplate,
       creditCards: creditCards,
       monthlyRecords: monthlyRecords,
+      savingsGoals: savingsGoals,
+      reminderSettings: reminderSettings,
+      lastBackupAt: lastBackupAt,
     );
   }
 }
 
 /// Persists monthly expense snapshots, user's category template,
-/// credit card rules, and theme preference locally.
+/// credit card rules, goals, reminder settings, and theme preference locally.
 class ExpenseStorageService {
   static const String _recordPrefix = 'monthly_expense_';
   static const String _themeModeKey = 'app_theme_mode';
   static const String _templateKey = 'expense_category_template';
   static const String _cardsKey = 'user_credit_cards';
   static const String _hideSummaryKey = 'hide_summary_amounts';
+  static const String _goalsKey = 'savings_goals_v1';
+  static const String _remindersKey = 'reminder_settings_v1';
+  static const String _lastBackupAtKey = 'last_backup_at';
 
   Future<List<CategoryConfig>> loadExpenseTemplate() async {
     final prefs = await SharedPreferences.getInstance();
@@ -338,11 +390,16 @@ class ExpenseStorageService {
           final addedSubs = config.subcategories
               .where((s) => !existingSubIds.contains(s.id))
               .toList();
-          if (addedSubs.isNotEmpty) {
+          final dueChanged = existing.dueDayOfMonth != config.dueDayOfMonth;
+          if (addedSubs.isNotEmpty || dueChanged) {
             final idx =
                 updatedItems.indexWhere((i) => i.categoryId == config.id);
             updatedItems[idx] = existing.copyWith(
-              subcategories: [...existing.subcategories, ...addedSubs],
+              subcategories: addedSubs.isNotEmpty
+                  ? [...existing.subcategories, ...addedSubs]
+                  : existing.subcategories,
+              dueDayOfMonth: config.dueDayOfMonth,
+              clearDueDay: config.dueDayOfMonth == null,
             );
             changed = true;
           }
@@ -595,6 +652,67 @@ class ExpenseStorageService {
     await prefs.setBool(_hideSummaryKey, hide);
   }
 
+  Future<List<SavingsGoal>> loadSavingsGoals() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_goalsKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final parsedMap = <String, SavingsGoal>{};
+      for (final entry in decoded) {
+        if (entry is Map<String, dynamic>) {
+          final goal = SavingsGoal.fromJson(entry);
+          parsedMap[goal.id] = goal;
+        }
+      }
+      return parsedMap.values.toList();
+    } catch (e) {
+      debugPrint('ExpenseStorageService: failed to load goals ($e)');
+      return const [];
+    }
+  }
+
+  Future<void> saveSavingsGoals(List<SavingsGoal> goals) async {
+    final prefs = await SharedPreferences.getInstance();
+    final deduped = <String, SavingsGoal>{for (final g in goals) g.id: g};
+    await prefs.setString(
+      _goalsKey,
+      jsonEncode(deduped.values.map((g) => g.toJson()).toList()),
+    );
+  }
+
+  Future<ReminderSettings> loadReminderSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_remindersKey);
+    if (raw == null || raw.isEmpty) return const ReminderSettings();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return ReminderSettings.fromJson(decoded);
+      }
+      return const ReminderSettings();
+    } catch (e) {
+      debugPrint('ExpenseStorageService: failed to load reminders ($e)');
+      return const ReminderSettings();
+    }
+  }
+
+  Future<void> saveReminderSettings(ReminderSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_remindersKey, jsonEncode(settings.toJson()));
+  }
+
+  Future<DateTime?> loadLastBackupAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_lastBackupAtKey);
+    return raw == null || raw.isEmpty ? null : DateTime.tryParse(raw);
+  }
+
+  Future<void> saveLastBackupAt(DateTime timestamp) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastBackupAtKey, timestamp.toIso8601String());
+  }
+
   Future<({List<MonthlyExpenseRecord> records, int skippedCorrupt})>
       _loadAllRecordsWithDiagnostics({
     List<CategoryConfig>? templateFallback,
@@ -637,12 +755,15 @@ class ExpenseStorageService {
   }
 
   /// Exports all historical monthly records, expense category template,
-  /// credit card rules, privacy toggle, and theme preference into a portable [AppBackupData].
+  /// credit card rules, goals, reminder settings, privacy toggle, and theme preference.
   Future<AppBackupData> exportBackup() async {
     final template = await loadExpenseTemplate();
     final cards = await loadCreditCards();
     final themeMode = await loadThemeMode();
     final hideSummary = await loadHideSummary();
+    final goals = await loadSavingsGoals();
+    final reminders = await loadReminderSettings();
+    final lastBackupAt = await loadLastBackupAt();
     final loaded = await _loadAllRecordsWithDiagnostics(
       templateFallback: template,
     );
@@ -654,6 +775,9 @@ class ExpenseStorageService {
       expenseTemplate: template,
       creditCards: cards,
       monthlyRecords: loaded.records,
+      savingsGoals: goals,
+      reminderSettings: reminders,
+      lastBackupAt: lastBackupAt,
       skippedCorruptCount: loaded.skippedCorrupt,
     );
   }
@@ -683,6 +807,21 @@ class ExpenseStorageService {
       } else {
         await prefs.remove(_cardsKey);
       }
+      if (backup.savingsGoals.isNotEmpty) {
+        await saveSavingsGoals(backup.savingsGoals);
+      } else {
+        await prefs.remove(_goalsKey);
+      }
+      if (backup.reminderSettings != null) {
+        await saveReminderSettings(backup.reminderSettings!);
+      } else {
+        await prefs.remove(_remindersKey);
+      }
+      if (backup.lastBackupAt != null) {
+        await saveLastBackupAt(backup.lastBackupAt!);
+      } else {
+        await prefs.remove(_lastBackupAtKey);
+      }
       await saveThemeMode(backup.themeMode);
       await saveHideSummary(backup.hideSummary ?? false);
       for (final record in backup.monthlyRecords) {
@@ -691,7 +830,7 @@ class ExpenseStorageService {
       return;
     }
 
-    // Merge mode: preserve non-conflicting categories, cards, months, and local UI preferences.
+    // Merge mode: preserve non-conflicting categories, cards, goals, months, and local UI preferences.
     if (backup.expenseTemplate.isNotEmpty) {
       final existingTemplate = await loadExpenseTemplate();
       final byId = {for (final c in existingTemplate) c.id: c};
@@ -708,6 +847,15 @@ class ExpenseStorageService {
         byId[incoming.id] = incoming;
       }
       await saveCreditCards(byId.values.toList());
+    }
+
+    if (backup.savingsGoals.isNotEmpty) {
+      final existingGoals = await loadSavingsGoals();
+      final byId = {for (final g in existingGoals) g.id: g};
+      for (final incoming in backup.savingsGoals) {
+        byId[incoming.id] = incoming;
+      }
+      await saveSavingsGoals(byId.values.toList());
     }
 
     for (final record in backup.monthlyRecords) {

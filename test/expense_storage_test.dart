@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ortoni_wallet/models/credit_card_models.dart';
 import 'package:ortoni_wallet/models/expense_models.dart';
+import 'package:ortoni_wallet/models/goal_models.dart';
+import 'package:ortoni_wallet/models/reminder_models.dart';
 import 'package:ortoni_wallet/services/expense_storage_service.dart';
 
 void main() {
@@ -531,6 +533,91 @@ void main() {
       );
       expect(parsed.monthlyRecords.first.totalExpenses, 25000);
       expect(parsed.monthlyRecords.first.totalSavings, 20000);
+    });
+
+    test('syncTemplateAdditionsToMonth syncs dueDayOfMonth updates to active saved month',
+        () async {
+      final storage = ExpenseStorageService();
+      final base = defaultExpenseTemplate();
+      await storage.saveExpenseTemplate(base);
+      final nov = await storage.loadMonthRecord(2026, 11);
+      await storage.saveMonthRecord(nov);
+
+      final updated = base
+          .map((c) => c.id == 'emi' ? c.copyWith(dueDayOfMonth: 5) : c)
+          .toList();
+      final synced = await storage.syncTemplateAdditionsToMonth(
+        2026,
+        11,
+        updated,
+      );
+      expect(synced, isTrue);
+
+      final reloaded = await storage.loadMonthRecord(2026, 11);
+      expect(
+        reloaded.items.firstWhere((i) => i.categoryId == 'emi').dueDayOfMonth,
+        5,
+      );
+    });
+
+    test('v3 backup round-trips goals, reminders, and lastBackupAt with merge vs replaceAll',
+        () async {
+      final storage = ExpenseStorageService();
+      final goal = SavingsGoal(
+        id: 'ef',
+        name: 'Emergency Fund',
+        targetAmount: 100000,
+        isEmergencyFund: true,
+        links: const [GoalLink(categoryId: 'savings')],
+        createdAt: DateTime(2026, 10, 1),
+      );
+      const reminders = ReminderSettings(
+        billRemindersEnabled: true,
+        leadDays: 2,
+        hour: 10,
+        minute: 30,
+        monthStartEnabled: true,
+        monthStartDay: 2,
+        backupReminderEnabled: true,
+        backupIntervalDays: 14,
+      );
+      final backupDate = DateTime(2026, 11, 10, 14, 0);
+
+      await storage.saveSavingsGoals([goal]);
+      await storage.saveReminderSettings(reminders);
+      await storage.saveLastBackupAt(backupDate);
+
+      final exported = await storage.exportBackup();
+      expect(exported.version, 3);
+      final reparsed = AppBackupData.parseJsonString(exported.toPrettyJsonString());
+      expect(reparsed.savingsGoals.single.name, 'Emergency Fund');
+      expect(reparsed.reminderSettings?.leadDays, 2);
+      expect(reparsed.lastBackupAt, backupDate);
+
+      // Reset local reminders to verify merge preserves local reminders
+      // while replaceAll restores backup reminders.
+      await storage.saveReminderSettings(
+        const ReminderSettings(billRemindersEnabled: false, leadDays: 0),
+      );
+      await storage.saveSavingsGoals([
+        SavingsGoal(
+          id: 'local_only',
+          name: 'Bike',
+          targetAmount: 50000,
+          createdAt: DateTime(2026, 11, 1),
+        ),
+      ]);
+
+      await storage.importBackup(reparsed, mode: BackupImportMode.merge);
+      final mergedGoals = await storage.loadSavingsGoals();
+      expect(mergedGoals.map((g) => g.id).toSet(), {'local_only', 'ef'});
+      expect((await storage.loadReminderSettings()).leadDays, 0);
+
+      await storage.importBackup(reparsed, mode: BackupImportMode.replaceAll);
+      final replacedGoals = await storage.loadSavingsGoals();
+      expect(replacedGoals.map((g) => g.id).toList(), ['ef']);
+      expect((await storage.loadReminderSettings()).leadDays, 2);
+      expect(await storage.loadLastBackupAt(), backupDate);
     });
   });
 }

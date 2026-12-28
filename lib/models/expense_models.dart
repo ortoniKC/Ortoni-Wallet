@@ -143,6 +143,7 @@ class CategoryConfig {
     this.colorValue = 0xFF64748B,
     this.recurrence = RecurrenceRule.monthly,
     this.categoryType = CategoryType.expense,
+    this.dueDayOfMonth,
     this.subcategories = const [],
   });
 
@@ -153,6 +154,9 @@ class CategoryConfig {
   final int colorValue;
   final RecurrenceRule recurrence;
   final CategoryType categoryType;
+
+  /// Optional day-of-month due date (`1..31`), clamped cleanly for shorter months.
+  final int? dueDayOfMonth;
   final List<SubcategoryConfig> subcategories;
 
   IconData get icon => resolveExpenseIcon(iconKey);
@@ -167,6 +171,8 @@ class CategoryConfig {
     int? colorValue,
     RecurrenceRule? recurrence,
     CategoryType? categoryType,
+    int? dueDayOfMonth,
+    bool clearDueDay = false,
     List<SubcategoryConfig>? subcategories,
   }) {
     return CategoryConfig(
@@ -177,6 +183,8 @@ class CategoryConfig {
       colorValue: colorValue ?? this.colorValue,
       recurrence: recurrence ?? this.recurrence,
       categoryType: categoryType ?? this.categoryType,
+      dueDayOfMonth:
+          clearDueDay ? null : (dueDayOfMonth ?? this.dueDayOfMonth),
       subcategories: subcategories ?? this.subcategories,
     );
   }
@@ -189,6 +197,7 @@ class CategoryConfig {
         'colorValue': colorValue,
         'recurrence': recurrence.id,
         'categoryType': categoryType.id,
+        if (dueDayOfMonth != null) 'dueDayOfMonth': dueDayOfMonth,
         if (subcategories.isNotEmpty)
           'subcategories': subcategories.map((s) => s.toJson()).toList(),
       };
@@ -206,6 +215,12 @@ class CategoryConfig {
       }
       parsedSubs.add(SubcategoryConfig.fromJson(entry));
     }
+    final rawDue = json['dueDayOfMonth'];
+    if (rawDue != null && (rawDue is! num || !rawDue.isFinite)) {
+      throw const FormatException('dueDayOfMonth must be a number (1..31).');
+    }
+    final dueDay = rawDue?.toInt().clamp(1, 31);
+
     final id = json['id'] as String? ?? 'others';
     final label = json['label'] as String? ?? 'Category';
     final iconKey = json['iconKey'] as String? ?? 'others';
@@ -222,6 +237,7 @@ class CategoryConfig {
       colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF64748B,
       recurrence: RecurrenceRule.fromId(json['recurrence'] as String?),
       categoryType: categoryType,
+      dueDayOfMonth: dueDay,
       subcategories: parsedSubs,
     );
   }
@@ -361,6 +377,7 @@ class CategoryExpenseItem {
     this.iconKey = 'others',
     this.colorValue = 0xFF64748B,
     this.categoryType = CategoryType.expense,
+    this.dueDayOfMonth,
     this.amount = 0,
     this.isChecked = false,
     this.subAmounts = const {},
@@ -380,6 +397,7 @@ class CategoryExpenseItem {
       iconKey: config.iconKey,
       colorValue: config.colorValue,
       categoryType: config.categoryType,
+      dueDayOfMonth: config.dueDayOfMonth,
       amount: amount,
       isChecked: isChecked,
       subAmounts: subAmounts,
@@ -393,6 +411,7 @@ class CategoryExpenseItem {
   final String iconKey;
   final int colorValue;
   final CategoryType categoryType;
+  final int? dueDayOfMonth;
   final double amount;
   final bool isChecked;
   final Map<String, double> subAmounts;
@@ -409,6 +428,8 @@ class CategoryExpenseItem {
     String? iconKey,
     int? colorValue,
     CategoryType? categoryType,
+    int? dueDayOfMonth,
+    bool clearDueDay = false,
     double? amount,
     bool? isChecked,
     Map<String, double>? subAmounts,
@@ -421,6 +442,8 @@ class CategoryExpenseItem {
       iconKey: iconKey ?? this.iconKey,
       colorValue: colorValue ?? this.colorValue,
       categoryType: categoryType ?? this.categoryType,
+      dueDayOfMonth:
+          clearDueDay ? null : (dueDayOfMonth ?? this.dueDayOfMonth),
       amount: amount ?? this.amount,
       isChecked: isChecked ?? this.isChecked,
       subAmounts: subAmounts ?? this.subAmounts,
@@ -435,6 +458,7 @@ class CategoryExpenseItem {
         'iconKey': iconKey,
         'colorValue': colorValue,
         'categoryType': categoryType.id,
+        if (dueDayOfMonth != null) 'dueDayOfMonth': dueDayOfMonth,
         'amount': amount,
         'isChecked': isChecked,
         if (subAmounts.isNotEmpty) 'subAmounts': subAmounts,
@@ -486,6 +510,12 @@ class CategoryExpenseItem {
       }
     }
 
+    final rawDue = json['dueDayOfMonth'];
+    if (rawDue != null && (rawDue is! num || !rawDue.isFinite)) {
+      throw const FormatException('dueDayOfMonth must be a number (1..31).');
+    }
+    final dueDay = rawDue?.toInt().clamp(1, 31);
+
     final resolvedLabel = (json['label'] as String?)?.isNotEmpty == true
         ? json['label'] as String
         : fallback.label;
@@ -510,6 +540,7 @@ class CategoryExpenseItem {
       iconKey: resolvedIconKey,
       colorValue: (json['colorValue'] as num?)?.toInt() ?? fallback.colorValue,
       categoryType: resolvedType,
+      dueDayOfMonth: dueDay,
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
       isChecked: json['isChecked'] as bool? ?? false,
       subAmounts: parsedSub,

@@ -3,8 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ortoni_wallet/main.dart';
 import 'package:ortoni_wallet/models/expense_models.dart';
+import 'package:ortoni_wallet/models/goal_models.dart';
 import 'package:ortoni_wallet/services/biometric_auth_service.dart';
 import 'package:ortoni_wallet/services/expense_storage_service.dart';
+import 'package:ortoni_wallet/services/notification_service.dart';
 
 class _AlwaysPassAuthService implements BiometricAuthService {
   @override
@@ -15,6 +17,7 @@ Widget _buildTestApp(ExpenseStorageService storage) {
   return OrtoniWalletApp(
     storageService: storage,
     authService: _AlwaysPassAuthService(),
+    notificationService: const NoopNotificationService(),
     initialDate: DateTime(2026, 11, 30),
   );
 }
@@ -319,6 +322,8 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(find.byKey(const Key('open_about_page_btn')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('open_about_page_btn')));
     await tester.pumpAndSettle();
 
@@ -449,6 +454,8 @@ void main() {
     await _scrollTo(tester, find.byKey(const Key('import_backup_btn')));
     expect(find.byKey(const Key('import_backup_btn')), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('export_backup_btn')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('export_backup_btn')));
     await tester.pumpAndSettle();
 
@@ -729,7 +736,7 @@ void main() {
     expect(find.text('Nov 2026'), findsOneWidget);
   });
 
-  testWidgets('Renders Expenses, Insights, and Rewards without overflow at 320px and 1.6x text scale',
+  testWidgets('Renders Expenses, Insights, Goals, and Rewards without overflow at 320px and 1.6x text scale',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(320, 740);
     tester.view.devicePixelRatio = 1.0;
@@ -742,12 +749,24 @@ void main() {
     final storage = ExpenseStorageService();
     var nov = MonthlyExpenseRecord(year: 2026, month: 11, salary: 100000);
     nov = nov.updateItem(
-      nov.items.firstWhere((i) => i.categoryId == 'emi').copyWith(amount: 25000),
+      nov.items
+          .firstWhere((i) => i.categoryId == 'emi')
+          .copyWith(amount: 25000, dueDayOfMonth: 5),
     );
     nov = nov.updateItem(
       nov.items.firstWhere((i) => i.categoryId == 'savings').copyWith(amount: 15000),
     );
     await storage.saveMonthRecord(nov);
+    await storage.saveSavingsGoals([
+      SavingsGoal(
+        id: 'ef',
+        name: 'Emergency Fund',
+        targetAmount: 150000,
+        isEmergencyFund: true,
+        links: const [GoalLink(categoryId: 'savings')],
+        createdAt: DateTime(2026, 11, 1),
+      ),
+    ]);
 
     await tester.pumpWidget(
       MediaQuery(
@@ -765,8 +784,138 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
+    await tester.tap(find.text('Goals'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
     await tester.tap(find.text('Rewards'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('InsightsTab Goals mode creates Emergency Fund, adjusts balance, and masks privacy',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+    var nov = MonthlyExpenseRecord(year: 2026, month: 11, salary: 100000);
+    nov = nov.updateItem(
+      nov.items
+          .firstWhere((i) => i.categoryId == 'emi')
+          .copyWith(amount: 20000, isChecked: true),
+    );
+    nov = nov.updateItem(
+      nov.items
+          .firstWhere((i) => i.categoryId == 'savings')
+          .copyWith(amount: 15000, isChecked: true),
+    );
+    await storage.saveMonthRecord(nov);
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Insights'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Goals'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('goals_empty_state')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('create_emergency_fund_btn')));
+    await tester.pumpAndSettle();
+
+    // Preset target = 6 * 20,000 = 1,20,000.
+    final targetField = tester.widget<TextField>(
+      find.byKey(const Key('goal_target_input')),
+    );
+    expect(targetField.controller?.text, '120000');
+
+    // Link savings category.
+    await tester.ensureVisible(find.byKey(const Key('goal_link_savings')));
+    await tester.tap(find.byKey(const Key('goal_link_savings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('goal_save_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Emergency Fund'), findsOneWidget);
+    expect(find.text('₹15,000'), findsOneWidget);
+
+    // Add manual top-up of 5,000 -> total 20,000.
+    final adjustBtn = find.text('Top-up / Withdraw');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -240));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(adjustBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(adjustBtn);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('goal_adj_amount_input')),
+      '5000',
+    );
+    await tester.tap(find.byKey(const Key('goal_adj_save_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('₹20,000'), findsOneWidget);
+
+    // Toggle privacy mode on Goals.
+    await tester.tap(find.byKey(const Key('insights_goals_privacy_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('₹ •••••'), findsOneWidget);
+  });
+
+  testWidgets('ExpensesTab displays due badge on unpaid bills and hides when paid',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+    var nov = MonthlyExpenseRecord(year: 2026, month: 11, salary: 100000);
+    nov = nov.updateItem(
+      nov.items
+          .firstWhere((i) => i.categoryId == 'emi')
+          .copyWith(amount: 20000, dueDayOfMonth: 5, isChecked: false),
+    );
+    await storage.saveMonthRecord(nov);
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await _scrollTo(tester, find.byKey(const Key('due_badge_emi')));
+    expect(find.text('Due 5th'), findsOneWidget);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 140));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('checkbox_emi')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('due_badge_emi')), findsNothing);
+  });
+
+  testWidgets('SettingsPage renders Reminders section and toggles Bill Due Reminders',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = ExpenseStorageService();
+
+    await tester.pumpWidget(_buildTestApp(storage));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('open_settings_btn')));
+    await tester.pumpAndSettle();
+
+    final remindersTitle = find.text('Reminders');
+    await tester.scrollUntilVisible(
+      remindersTitle,
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(remindersTitle);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bill Due Reminders'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('reminder_bills_switch')),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('reminder_bills_switch')));
+    await tester.pumpAndSettle();
+
+    expect((await storage.loadReminderSettings()).billRemindersEnabled, isTrue);
+    expect(find.text('On due day'), findsOneWidget);
   });
 }

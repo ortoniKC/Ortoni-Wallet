@@ -16,18 +16,16 @@ A modern, offline-first Flutter app for tracking monthly expenses against your s
    - **Hero Budget Card:** Live animated **Remaining Balance** / **Over Budget**, **Hide Summary** privacy toggle (eye icon), **Monthly Salary** input, **Additional Income** sheet (`Stock Profit`, `Dividend`, `Bonus`, `Freelance`, `Other`), true **Total Expenses** (excluding savings), **Saved**, **Checked Paid**, savings rate, and utilization progress bar.
    - **Collapsible Spending Breakdown Donut Chart:** Animated category-wise chart with percentage legend and Expenses vs Savings split pills.
    - **Inline `+` / `−` Calculator:** Type expressions like `5000+2000-500` directly in salary, category, subcategory, income, and reward inputs with live `= ₹...` previews and quick-math pills.
-   - **Modular Checklist & Bottom-Sheet Entry:** `All | Pending` filter pill, inline `Mark as Paid` toggle inside sheets, `Savings` badges, and subcategory splitting (`EMI`, `Prepayment`, `Savings`, `Bills & utilities`, `Living & Groceries`, `Health & Insurance`, `Others` by default).
+   - **Modular Checklist & Bottom-Sheet Entry:** `All | Pending` filter pill, inline `Mark as Paid` toggle inside sheets, `Savings` badges, unpaid `Due Xth` pills, and subcategory splitting (`EMI`, `Prepayment`, `Savings`, `Bills & utilities`, `Living & Groceries`, `Health & Insurance`, `Others` by default).
    - **Smart Carry-Forward:**
      - **Monthly:** Carries forward every month (e.g., `EMI`, `Savings`, `House maintenance`, `Gas bill`, `Grocery`, `Parents`).
      - **Alternate Month:** Carries forward every 2nd month (e.g., `EB bill`).
      - **One-Time:** Resets to `₹0` each new month (e.g., `Prepayment`, `Fuel`, `Living → Others`).
      - **Historical Snapshots:** Past saved months stay intact when you edit your template.
 
-2. **Insights Tab**
-   - **Range Selector:** Filter analytics across `3M`, `6M`, `12M`, and `All` saved months.
-   - **Net Savings Rate Hero Card:** Shows true savings rate `(Income − Expenses) / Income`, allocated savings rate, trailing average, MoM delta, and Privacy Mode masking.
-   - **Monthly Trend Chart:** Grouped bar chart comparing **Income**, **Expenses**, and **Savings** across months.
-   - **Category History Drill-Down:** Tap any category to inspect its month-by-month bars, total, average, and paid status.
+2. **Insights Tab (`Trends` | `Goals`)**
+   - **Trends:** Filter analytics across `3M`, `6M`, `12M`, and `All` saved months with the **Net Savings Rate** hero card `(Income − Expenses) / Income`, allocated savings rate, trailing average, MoM delta, grouped **Monthly Trend Chart**, and tappable **Category History** drill-downs (all Privacy Mode aware).
+   - **Goals:** Create custom savings goals or start the **Emergency Fund** preset (`6×` avg monthly expenses). Link `Savings` categories or individual subcategories so paid monthly amounts update goals automatically without double-counting, record manual **Top-up / Withdraw** adjustments, and track trailing 3-month pace & projected completion month.
 
 3. **Rewards Tab**
    - **Quick-Pick Merchant Pills + Searchable Sheet:** Pick top merchants (`Flipkart`, `Amazon`, `Myntra`, `Dining & Groceries`, `Bills & Utilities`, `General Online`) or search all 19 merchant categories.
@@ -39,9 +37,10 @@ A modern, offline-first Flutter app for tracking monthly expenses against your s
 
 ### 3. Personalize App (`SettingsPage`)
 Open via the top-right tune icon:
-- **Expense Categories:** Add, edit, or delete (with Undo) categories, type (**Expense** | **Savings**), icons, subcategories, colors, and carry-forward rules (or Reset with confirmation).
+- **Expense Categories:** Add, edit, or delete (with Undo) categories, type (**Expense** | **Savings**), optional **Due Day of Month** (`1..31`), icons, subcategories, colors, and carry-forward rules (or Reset with confirmation).
 - **My Credit Cards:** Enable/disable cards, remove custom cards (with Undo), or **Add Card via AI Prompt** (generates a structured prompt for Gemini / ChatGPT and strictly validates the imported JSON).
-- **Backup & Restore:** Export/import full local `.json` backups (Save file, Share file, or Copy/Paste JSON) with **Merge** and **Replace All** modes.
+- **Backup & Restore:** Export/import full local `.json` backups (Save file, Share file, or Copy/Paste JSON) including history, categories, goals, reminders, card rules & theme, with **Merge** and **Replace All** modes.
+- **Reminders:** Opt-in local Android notifications (inexact alarms, no `SCHEDULE_EXACT_ALARM`, permission requested only when enabled): **Bill Due Reminders** (`0..3` days lead time + time picker), **Month-Start Rollover**, and **Periodic Backup Reminder**. Exact rupee amounts stay hidden when Privacy Mode is on.
 - **Appearance:** Switch between **Auto** (System Default), **Light**, and **Dark** themes.
 - **About Ortoni Wallet:** Author details, privacy info, and Donate tab.
 
