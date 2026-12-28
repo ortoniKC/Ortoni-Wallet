@@ -165,6 +165,8 @@ class InsightsTabState extends State<InsightsTab> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 4),
           content: Text('Deleted "${goal.name}".'),
           action: SnackBarAction(
             label: 'Undo',
@@ -1307,6 +1309,7 @@ class _GoalEditorSheetState extends State<_GoalEditorSheet> {
             TextField(
               key: const Key('goal_name_input'),
               controller: _nameCtrl,
+              textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Goal Name',
                 hintText: 'e.g. Emergency Fund, Vacation',

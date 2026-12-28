@@ -194,3 +194,6 @@ flutter analyze --no-fatal-infos
 12. **Android Release Signing Guard & Backtick Package Name**
     - `android/app/build.gradle.kts` uses `package com.letcode.\`in\`` in Kotlin files because `in` is a Kotlin keyword — keep backticks in `MainActivity.kt` and `OrtoniWalletWidgetProvider.kt`.
     - Release tasks throw a `GradleException` when `android/key.properties` is absent unless `-PallowDebugReleaseSigning=true` is explicitly supplied.
+
+13. **Undo `SnackBar` Auto-Dismiss (`persist: false`)**
+    - On Flutter 3.35+, `SnackBar`s with an `action:` default to `persist: true` and never auto-dismiss. Always pass `persist: false` and an explicit `duration: const Duration(seconds: 4)` on Undo snackbars (`InsightsTab._deleteGoalWithUndo`, `SettingsPage`).

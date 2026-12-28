@@ -228,6 +228,8 @@ class _SettingsPageState extends State<SettingsPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 4),
           content: Text('Removed "${cat.label}" from future months.'),
           action: SnackBarAction(
             label: 'Undo',
@@ -248,6 +250,8 @@ class _SettingsPageState extends State<SettingsPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 4),
           content: Text('Removed ${card.shortName}.'),
           action: SnackBarAction(
             label: 'Undo',

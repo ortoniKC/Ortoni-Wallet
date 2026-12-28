@@ -1276,7 +1276,10 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
-                keyboardType: TextInputType.text,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[\d.+\-]')),
                 ],

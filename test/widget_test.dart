@@ -354,6 +354,14 @@ void main() {
     await tester.tap(find.byKey(const Key('health_insurance_row_tap')));
     await tester.pumpAndSettle();
 
+    final singleInput = tester.widget<TextField>(
+      find.byKey(const Key('amount_health_insurance')),
+    );
+    expect(
+      singleInput.keyboardType,
+      const TextInputType.numberWithOptions(decimal: true, signed: true),
+    );
+
     await tester.enterText(
       find.byKey(const Key('amount_health_insurance')),
       '5000+2000',
