@@ -42,7 +42,12 @@ Open via the top-right tune icon:
 - **Backup & Restore:** Export/import full local `.json` backups (Save file, Share file, or Copy/Paste JSON) including history, categories, goals, reminders, card rules & theme, with **Merge** and **Replace All** modes.
 - **Reminders:** Opt-in local Android notifications (inexact alarms, no `SCHEDULE_EXACT_ALARM`, permission requested only when enabled): **Bill Due Reminders** (`0..3` days lead time + time picker), **Month-Start Rollover**, and **Periodic Backup Reminder**. Exact rupee amounts stay hidden when Privacy Mode is on.
 - **Appearance:** Switch between **Auto** (System Default), **Light**, and **Dark** themes.
-- **About Ortoni Wallet:** Author details, privacy info, and Donate tab.
+- **About Ortoni Wallet:** Author details (`koushik350@gmail.com`), dynamic app version, privacy info, and Donate tab.
+
+### 4. Android Native Features & Release Hardening
+- **Home-Screen Widget:** Glanceable editorial light/dark widget showing the current month, **Remaining Balance** (masked as `₹••••` when Hide Summary is enabled), **Pending count**, and next upcoming due bill.
+- **Launcher Shortcuts:** Long-press the app icon for **Log Expense** (Pending filter active), **Best Card**, or **Insights** — all routed through `AppLockGate`.
+- **Release Safety:** R8 shrinking with ProGuard keep rules and a fail-fast signing guard requiring `android/key.properties` for release builds.
 
 ---
 

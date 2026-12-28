@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense_models.dart';
 import '../models/reminder_models.dart';
+import '../services/android_bridge_service.dart';
 import '../services/expense_storage_service.dart';
 import '../services/notification_service.dart';
 import '../utils/amount_expression.dart';
@@ -16,12 +17,14 @@ class ExpensesTab extends StatefulWidget {
     super.key,
     required this.storageService,
     this.notificationService,
+    this.androidBridgeService,
     this.initialDate,
     this.settingsVersion = 0,
   });
 
   final ExpenseStorageService storageService;
   final NotificationService? notificationService;
+  final AndroidBridgeService? androidBridgeService;
   final DateTime? initialDate;
   final int settingsVersion;
 
@@ -52,6 +55,12 @@ class ExpensesTabState extends State<ExpensesTab> {
   /// Currently selected month/year in the Expenses tab.
   DateTime get selectedDate => DateTime(_selectedYear, _selectedMonth, 1);
 
+  /// Activates or clears the Pending-only checklist filter (used by launcher shortcuts).
+  void setPendingOnly(bool value) {
+    if (!mounted || _pendingOnly == value) return;
+    setState(() => _pendingOnly = value);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -77,6 +86,7 @@ class ExpensesTabState extends State<ExpensesTab> {
     final hidden = await widget.storageService.loadHideSummary();
     if (!mounted) return;
     setState(() => _hideSummary = hidden);
+    _syncWidgetInBackground();
   }
 
   @override
@@ -140,10 +150,14 @@ class ExpensesTabState extends State<ExpensesTab> {
       _carriedFromDate = result.carriedFromDate;
       _isLoading = false;
     });
+    _syncWidgetInBackground();
   }
 
   NotificationService get _notificationService =>
       widget.notificationService ?? LocalNotificationService.instance;
+
+  AndroidBridgeService get _bridge =>
+      widget.androidBridgeService ?? MethodChannelAndroidBridgeService.instance;
 
   void _syncRemindersInBackground() {
     unawaited(
@@ -152,6 +166,17 @@ class ExpensesTabState extends State<ExpensesTab> {
         referenceDate: widget.initialDate,
       ),
     );
+  }
+
+  void _syncWidgetInBackground() {
+    final now = widget.initialDate ?? DateTime.now();
+    if (_record.year != now.year || _record.month != now.month) return;
+    final snapshot = buildWidgetSnapshot(
+      record: _record,
+      hideSummary: _hideSummary,
+      now: now,
+    );
+    unawaited(_bridge.syncWidget(snapshot));
   }
 
   Future<void> _saveRecord(MonthlyExpenseRecord updated) async {
@@ -164,6 +189,7 @@ class ExpensesTabState extends State<ExpensesTab> {
     });
     await widget.storageService.saveMonthRecord(updated);
     _syncRemindersInBackground();
+    _syncWidgetInBackground();
   }
 
   Future<void> _changeMonth(int delta) async {
@@ -577,6 +603,7 @@ class ExpensesTabState extends State<ExpensesTab> {
                       HapticFeedback.selectionClick();
                       final next = !_hideSummary;
                       setState(() => _hideSummary = next);
+                      _syncWidgetInBackground();
                       widget.storageService.saveHideSummary(next).then((_) {
                         _syncRemindersInBackground();
                       });

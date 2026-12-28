@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ortoni_wallet/main.dart';
 import 'package:ortoni_wallet/models/expense_models.dart';
 import 'package:ortoni_wallet/models/goal_models.dart';
+import 'package:ortoni_wallet/services/android_bridge_service.dart';
 import 'package:ortoni_wallet/services/biometric_auth_service.dart';
 import 'package:ortoni_wallet/services/expense_storage_service.dart';
 import 'package:ortoni_wallet/services/notification_service.dart';
@@ -18,6 +19,7 @@ Widget _buildTestApp(ExpenseStorageService storage) {
     storageService: storage,
     authService: _AlwaysPassAuthService(),
     notificationService: const NoopNotificationService(),
+    androidBridgeService: const NoopAndroidBridgeService(),
     initialDate: DateTime(2026, 11, 30),
   );
 }

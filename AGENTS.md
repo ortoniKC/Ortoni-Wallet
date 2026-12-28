@@ -12,7 +12,7 @@ This document is the authoritative guide for AI coding agents working on **Orton
 - **Stack:** Flutter (Material 3, `useMaterial3: true`), Dart `>=3.2.0 <4.0.0`
 - **Storage:** 100% local via `SharedPreferences` (`ExpenseStorageService`) — no backend or cloud sync
 - **Supported Targets:** Android, iOS, macOS, Web (`linux/` and `windows/` folders were intentionally removed)
-- **Key Dependencies (`pubspec.yaml`):** `intl`, `local_auth`, `shared_preferences`, `share_plus`, `file_picker`, `path_provider`, `flutter_local_notifications`, `timezone`
+- **Key Dependencies (`pubspec.yaml`):** `intl`, `local_auth`, `shared_preferences`, `share_plus`, `file_picker`, `path_provider`, `flutter_local_notifications`, `timezone`, `package_info_plus`
 
 ---
 
@@ -22,14 +22,14 @@ Always run tests after edits:
 flutter test --reporter expanded
 flutter analyze --no-fatal-infos
 ```
-> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs both checks via `.github/workflows/flutter_ci.yml`.
+> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs both checks plus `flutter build apk --debug` via `.github/workflows/flutter_ci.yml`.
 
 ---
 
 ## 3. Repository Structure
 
 ### `lib/`
-- `lib/main.dart` — Entry point (`main`), loads initial `ThemeMode`, wraps `HomeScreen` in `AppLockGate`, threads optional `NotificationService`.
+- `lib/main.dart` — Entry point (`main`), loads initial `ThemeMode`, wraps `HomeScreen` in `AppLockGate`, threads optional `NotificationService` & `AndroidBridgeService`.
 - `lib/theme/app_theme.dart` — Ultra-Minimal Editorial `AppTheme.lightTheme` & `AppTheme.darkTheme` (`logoNavy` `#0E3B36`, `logoMintTeal` `#5EEAD4`, `logoGold` `#F5B942`, `logoIvory` `#F6F4EE`, `inkDark` `#14181F`, Obsidian `#0B0D11`).
 - `lib/models/expense_models.dart` — `RecurrenceRule` (`monthly`, `alternateMonth`, `oneTime`), `CategoryType` (`expense`, `savings`, with legacy `inferFrom`), `SubcategoryConfig`, `CategoryConfig` (with optional `dueDayOfMonth`), `CategoryExpenseItem` (with optional `dueDayOfMonth`), `MonthlyExpenseRecord` (`totalExpenses`, `totalSavings`, `allocatedSavingsRate`, `netSavingsRate`, `additionalIncomeSources`), `defaultAdditionalIncomeSubcategories`, and `defaultExpenseTemplate()`.
 - `lib/models/goal_models.dart` — `GoalLink`, `GoalAdjustment`, `SavingsGoal`, `GoalProgressSnapshot`, and `GoalProgressCalculator` (idempotent `monthKey::linkKey` keying, link dedup, trailing 3-month pace & ETA).
@@ -38,6 +38,7 @@ flutter analyze --no-fatal-infos
 - `lib/services/expense_storage_service.dart` — `ExpenseStorageService` (`loadAllMonthlyRecords`, goals/reminders/`lastBackupAt` CRUD), `LoadMonthResult`, `AppBackupData` (`schemaVersion: 3`, `hideSummary`, `savingsGoals`, `reminderSettings`, `lastBackupAt`, `skippedCorruptCount`), `BackupImportMode` (`replaceAll`, `merge`).
 - `lib/services/insights_service.dart` — `InsightsService`, `InsightsRange` (`3M`/`6M`/`12M`/`All`), `MonthlyInsightPoint`, `CategoryHistorySeries`, `InsightsSummary`.
 - `lib/services/notification_service.dart` — Pure `ScheduledReminder` & `buildReminderSchedule`, `NotificationService`, `NoopNotificationService`, and Android `LocalNotificationService` (`flutter_local_notifications` v23.2.0 named-arg APIs, `AndroidScheduleMode.inexactAllowWhileIdle`).
+- `lib/services/android_bridge_service.dart` — Pure `WidgetSnapshot` & `buildWidgetSnapshot`, `AndroidBridgeService`, `NoopAndroidBridgeService`, and `MethodChannelAndroidBridgeService` (`com.letcode.in/android_bridge`) communicating with native `MainActivity.kt` & `OrtoniWalletWidgetProvider.kt`.
 - `lib/services/reward_calculator_service.dart` — `RewardCalculatorService` evaluating best card, ties (`recommendedCard: null`), & split-tier rewards (e.g. IDFC 20k threshold).
 - `lib/services/ai_card_prompt_service.dart` — `AiCardPromptService` generating AI prompts and strictly validating JSON card rules (including markdown-fenced JSON).
 - `lib/services/biometric_auth_service.dart` — `BiometricAuthService` & `LocalBiometricAuthService` (tracks lockout error messaging).
@@ -47,15 +48,16 @@ flutter analyze --no-fatal-infos
 - `lib/widgets/expense_charts.dart` — `ExpenseBreakdownDonutChart` (with Expenses vs Savings split pills) and `RewardComparisonBarChart`.
 - `lib/widgets/insights_charts.dart` — `MonthlyTrendBarChart` and `CategoryHistoryBars` (custom lightweight painters, privacy-aware).
 - `lib/widgets/app_lock_gate.dart` — `AppLockGate` biometric lock screen with a 30-second background grace period and exception-safe `try/finally` recovery.
-- `lib/screens/home_screen.dart` — `HomeScreen` hosting the 3-tab `IndexedStack` + `FloatingPillNavBar` (`ExpensesTab`, `InsightsTab`, `RewardsTab`) and Settings navigation (flushing debounced salary saves, syncing privacy state, and threading optional `NotificationService`).
-- `lib/screens/expenses_tab.dart` — Monthly salary input (debounced save + privacy mask), Additional Income sheet, hero true Expenses vs Saved split + savings rate line, month/year picker, carry-forward indicator, donut chart, category checklist (`Savings` and unpaid `Due Xth` pills in a responsive `Wrap`), `_CategoryAmountSheet`, shared `_QuickMathBar`, and reminder re-sync on record/privacy changes.
+- `lib/screens/home_screen.dart` — `HomeScreen` hosting the 3-tab `IndexedStack` + `FloatingPillNavBar` (`ExpensesTab`, `InsightsTab`, `RewardsTab`), Settings navigation, and Android shortcut/widget routing (gated behind `AppLockGate`).
+- `lib/screens/expenses_tab.dart` — Monthly salary input (debounced save + privacy mask), Additional Income sheet, hero true Expenses vs Saved split + savings rate line, month/year picker, carry-forward indicator, donut chart, category checklist (`Savings` and unpaid `Due Xth` pills in a responsive `Wrap`), `_CategoryAmountSheet`, shared `_QuickMathBar`, reminder re-sync, and privacy-safe home-screen widget sync.
 - `lib/screens/insights_tab.dart` — `InsightsTab` with `Trends | Goals` switcher (`FintechSegmentedControl<int>`): Trends (`3M | 6M | 12M | All`, matte dark Net Savings Rate hero card, `MonthlyTrendBarChart`, tappable `Category History` drill-down sheets) and Goals (Emergency Fund `6× avgExpenses` preset, `_GoalEditorSheet`, `_GoalAdjustmentSheet`, pace/ETA, Undo delete, privacy masking).
 - `lib/screens/rewards_tab.dart` — Spend amount input, merchant picker (`_MerchantPickerSheet`), payment mode, dynamic threshold/birthday toggles, and card reward ranking.
 - `lib/screens/settings_page.dart` — Full-screen **Personalize App** page (`Expense Categories` with `CategoryType` & `dueDayOfMonth` picker, icon picker & Undo/Reset confirm, `My Credit Cards` with ID dedup & Undo, `Backup & Restore` recording `lastBackupAt`, `Reminders` opt-in local notifications, `Appearance`, `About Ortoni Wallet`), plus `_CategoryEditorPage`, `_AiCardImportPage`, `_ExportBackupSheet`, and `_ImportBackupSheet`.
-- `lib/screens/about_page.dart` — `AboutPage` with `FintechSegmentedControl<int>` switching between **About** (app info, author details, privacy) and **Donate** (UPI `ortoni@axl`, Buy Me a Coffee, PayPal).
+- `lib/screens/about_page.dart` — `AboutPage` with dynamic `package_info_plus` version and `FintechSegmentedControl<int>` switching between **About** (app info, author `koushik350@gmail.com`, privacy) and **Donate** (UPI `ortoni@axl`, Buy Me a Coffee, PayPal).
 
 ### `test/`
 - `test/amount_expression_test.dart` — Unit tests for `+` / `-` expression parsing, invalid tokens, and decimal formatting.
+- `test/android_bridge_test.dart` — Unit & widget tests for `buildWidgetSnapshot` (visible, masked `₹••••`, over-budget, next due bill) and cold/warm launcher shortcut routing.
 - `test/app_lock_test.dart` — Widget tests for `AppLockGate` auth, 30s grace period, and exception recovery.
 - `test/expense_models_test.dart` — Unit tests for expense models, `CategoryType` inference/override, and true savings rates.
 - `test/expense_storage_test.dart` — Unit tests for carry-forward, flat-amount `alternateMonth`, template subcategory & `dueDayOfMonth` diff syncing, `loadAllMonthlyRecords`, v1/v3 backup migration & round-trip, card upgrades, malformed backup validation, and `merge`/`replaceAll` backup semantics.
@@ -133,7 +135,15 @@ flutter analyze --no-fatal-infos
 
 9. **About & Donate (`AboutPage`)**
    - Uses `FintechSegmentedControl<int>` (`About` | `Donate`).
+   - Loads app version dynamically via `package_info_plus` (with safe `'1.0.0'` fallback).
+   - Canonical contact email across `about_page.dart` and `PRIVACY_POLICY.md` is `koushik350@gmail.com`.
    - **Donate** tab includes tap-to-copy cards for UPI (`ortoni@axl` / `Koushik Chatterjee`), Buy Me a Coffee (`https://buymeacoffee.com/letcode`), and PayPal (`https://paypal.me/koushik1677?country.x=IN&locale.x=en_GB`).
+
+10. **Android Home-Screen Widget, Launcher Shortcuts & Release Hardening**
+    - Uses a lightweight native `MethodChannel('com.letcode.in/android_bridge')` (`AndroidBridgeService` + `MainActivity.kt` + `OrtoniWalletWidgetProvider.kt`) with zero third-party widget/shortcut plugins.
+    - Home-screen widget (`ortoni_wallet_widget.xml`, light/dark via `values/` & `values-night/`) displays current month, **Remaining Balance**, **Pending count**, and nearest upcoming unpaid due bill. When `hideSummary` is `true`, Dart writes pre-masked `₹••••` directly so raw amounts never enter Android widget storage.
+    - Static launcher shortcuts (`res/xml/shortcuts.xml`: **Log Expense** → `expenses_pending`, **Best Card** → `rewards`, **Insights** → `insights`) route via `HomeScreen` inside `AppLockGate`.
+    - Release builds enable R8 shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`, `android/app/proguard-rules.pro`) and fail fast if `android/key.properties` is missing (unless `-PallowDebugReleaseSigning=true` is passed).
 
 ---
 
@@ -158,8 +168,8 @@ flutter analyze --no-fatal-infos
 5. **`FintechSegmentedControl` Constructor Signature**
    - **Rule:** `FintechSegmentedControl<T>` takes `selected:` (not `value:`) and `items: List<({T value, String label, IconData? icon})>` (not `options:`).
 
-6. **Biometric Lock & Notifications in Chrome / Widget Tests**
-   - `AppLockGate` triggers `BiometricAuthService.authenticate()` on cold launch. In widget tests, always inject mock `BiometricAuthService` (`_AlwaysPassAuthService`) and `const NoopNotificationService()`. Never add required members to `BiometricAuthService` or `NotificationService` without keeping mocks compatible.
+6. **Biometric Lock, Notifications & Android Bridge in Chrome / Widget Tests**
+   - `AppLockGate` triggers `BiometricAuthService.authenticate()` on cold launch. In widget tests, always inject mock `BiometricAuthService` (`_AlwaysPassAuthService`), `const NoopNotificationService()`, and `const NoopAndroidBridgeService()`. Never add required members to those interfaces without keeping mocks compatible.
 
 7. **Widget Test Scroll Order in `SettingsPage`**
    - When scrolling `SettingsPage`'s `ListView` in tests, `scrollUntilVisible` with a large delta (`180`) can overshoot section headers above target buttons. Scroll in smaller steps (`100`) to headers/items in top-to-bottom order.
@@ -174,9 +184,13 @@ flutter analyze --no-fatal-infos
 9. **JSON Deserialization Type Safety**
    - Always check `is Map<String, dynamic>` / `is List` before casting decoded JSON fields so `ImportBackupSheet` and `AiCardPromptService` throw catchable `FormatException`s rather than crashing with `TypeError`.
 
-10. **Privacy Masking Must Cover Expression Previews & Notifications**
-    - `obscureText: _hideSummary` does **not** mask `InputDecoration.suffixText`; explicitly suppress `= ₹...` previews whenever `_hideSummary` is `true`, and omit rupee amounts in `buildReminderSchedule` whenever `hideSummary` is `true`.
+10. **Privacy Masking Must Cover Expression Previews, Notifications & Home Widget**
+    - `obscureText: _hideSummary` does **not** mask `InputDecoration.suffixText`; explicitly suppress `= ₹...` previews whenever `_hideSummary` is `true`, omit rupee amounts in `buildReminderSchedule`, and write pre-masked `₹••••` in `buildWidgetSnapshot`.
 
 11. **`flutter_local_notifications` v23.2.0 Named Parameters & Android Desugaring**
     - v23.2.0 uses named arguments for `initialize(settings: ...)`, `cancel(id: ...)`, and `zonedSchedule(id: ..., scheduledDate: ..., notificationDetails: ..., androidScheduleMode: ..., title: ..., body: ...)`, and requires `isCoreLibraryDesugaringEnabled = true` with `com.android.tools:desugar_jdk_libs:2.1.4` in `android/app/build.gradle.kts`.
     - Do not add `SCHEDULE_EXACT_ALARM` or request `POST_NOTIFICATIONS` on cold launch.
+
+12. **Android Release Signing Guard & Backtick Package Name**
+    - `android/app/build.gradle.kts` uses `package com.letcode.\`in\`` in Kotlin files because `in` is a Kotlin keyword — keep backticks in `MainActivity.kt` and `OrtoniWalletWidgetProvider.kt`.
+    - Release tasks throw a `GradleException` when `android/key.properties` is absent unless `-PallowDebugReleaseSigning=true` is explicitly supplied.

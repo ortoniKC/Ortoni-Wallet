@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../widgets/fintech_ui.dart';
 
 /// Full-screen About & Donation page displaying app overview, author details,
@@ -15,7 +16,7 @@ class _AboutPageState extends State<AboutPage> {
   static const String _authorName = 'Koushik Chatterjee';
   static const String _authorEmail = 'koushik350@gmail.com';
   static const String _repoUrl = 'https://github.com/ortoniKC/ortoni-wallet';
-  static const String _version = '1.0.0';
+  static const String _fallbackVersion = '1.0.0';
 
   static const String _upiId = 'ortoni@axl';
   static const String _buyMeCoffeeUrl = 'https://buymeacoffee.com/letcode';
@@ -23,6 +24,23 @@ class _AboutPageState extends State<AboutPage> {
       'https://paypal.me/koushik1677?country.x=IN&locale.x=en_GB';
 
   int _tabIndex = 0; // 0 = About, 1 = Donate
+  String _version = _fallbackVersion;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPackageVersion();
+  }
+
+  Future<void> _loadPackageVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted || info.version.trim().isEmpty) return;
+      setState(() => _version = info.version.trim());
+    } catch (_) {
+      // Keep fallback version when platform metadata is unavailable (e.g. unit tests).
+    }
+  }
 
   Future<void> _copyToClipboard(
     BuildContext context,
@@ -137,7 +155,7 @@ class _AboutPageState extends State<AboutPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const FintechPill(
+                FintechPill(
                   label: 'Version $_version',
                   compact: true,
                   selected: true,

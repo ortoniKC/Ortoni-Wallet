@@ -3,22 +3,32 @@
 ## 1. Pre-Configured in This Repo
 - [x] **Application ID:** `com.letcode.in`
 - [x] **App Name:** `Ortoni Wallet`
-- [x] **Release Signing:** `android/upload-keystore.jks` + `android/key.properties` (git-ignored)
-- [x] **Biometric Permission:** `USE_BIOMETRIC` + `FlutterFragmentActivity`
+- [x] **Release Signing Guard:** `android/upload-keystore.jks` + `android/key.properties` (git-ignored). Release Gradle tasks fail fast when `key.properties` is missing (use `-PallowDebugReleaseSigning=true` only for local unsigned checks).
+- [x] **R8 Shrinking & ProGuard Rules:** `isMinifyEnabled = true`, `isShrinkResources = true`, `android/app/proguard-rules.pro`
+- [x] **Permissions:** `USE_BIOMETRIC`, opt-in `POST_NOTIFICATIONS` (requested only when user enables reminders), `RECEIVE_BOOT_COMPLETED` (no `SCHEDULE_EXACT_ALARM`, no SMS/storage-all-files)
+- [x] **Android Native Features:** Privacy-aware home-screen widget (`OrtoniWalletWidgetProvider`) and static launcher shortcuts (`shortcuts.xml`)
 - [x] **Launcher Icons & 512×512 Icon:** `assets/icon/app_icon.png`
-- [x] **Privacy Policy:** `PRIVACY_POLICY.md`
+- [x] **Privacy Policy:** `PRIVACY_POLICY.md` (contact: `koushik350@gmail.com`)
 
 > ⚠️ **Important:** Back up `android/upload-keystore.jks` and `android/key.properties` in a safe password manager/cloud vault. If you lose the upload key, you will need Play App Signing key reset.
 
 ---
 
-## 2. Build the Release App Bundle (`.aab`)
+## 2. Build & Smoke-Test the Release App Bundle (`.aab`)
 ```bash
-flutter test
+flutter analyze --no-fatal-infos
+flutter test --reporter expanded
 flutter build appbundle --release
 ```
 Output file:
 `build/app/outputs/bundle/release/app-release.aab`
+
+Before uploading, install a minified release APK on a real Android device and verify:
+- Biometric / PIN unlock (`AppLockGate`)
+- Backup Export / Save / Share & Import (`file_picker`, `share_plus`)
+- Scheduled notification firing after toggling Reminders ON
+- Home-screen widget updates (both visible and Hide Summary masked `₹••••`)
+- Launcher shortcuts (`Log Expense`, `Best Card`, `Insights`)
 
 ---
 
@@ -31,7 +41,7 @@ Output file:
 2. **Store Listing Assets:**
    - **App icon:** Upload `assets/icon/app_icon.png` (512×512 PNG)
    - **Feature graphic:** 1024×500 PNG banner
-   - **Phone screenshots:** At least 2–4 screenshots (Expenses tab, Donut chart, Credit Rewards tab, Personalize App)
+   - **Phone screenshots:** Expenses tab, Insights (Trends & Goals), Credit Rewards tab, Personalize App, and Home-Screen Widget preview
 
 3. **App Content Declarations:**
    - **Privacy Policy:** Host `PRIVACY_POLICY.md` on GitHub Pages (or Notion/website) and paste the public URL.

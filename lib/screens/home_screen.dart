@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/android_bridge_service.dart';
 import '../services/expense_storage_service.dart';
 import '../services/notification_service.dart';
 import '../widgets/fintech_ui.dart';
@@ -15,6 +17,7 @@ class HomeScreen extends StatefulWidget {
     required this.themeMode,
     required this.onThemeModeChanged,
     this.notificationService,
+    this.androidBridgeService,
     this.initialDate,
   });
 
@@ -22,6 +25,7 @@ class HomeScreen extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final NotificationService? notificationService;
+  final AndroidBridgeService? androidBridgeService;
   final DateTime? initialDate;
 
   @override
@@ -33,8 +37,47 @@ class _HomeScreenState extends State<HomeScreen> {
       GlobalKey<ExpensesTabState>();
   final GlobalKey<InsightsTabState> _insightsTabKey =
       GlobalKey<InsightsTabState>();
+  StreamSubscription<String>? _launchActionSub;
   int _selectedIndex = 0;
   int _settingsVersion = 0;
+
+  AndroidBridgeService get _bridge =>
+      widget.androidBridgeService ?? MethodChannelAndroidBridgeService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _initLaunchActions();
+  }
+
+  Future<void> _initLaunchActions() async {
+    final initial = await _bridge.consumeInitialLaunchAction();
+    if (mounted && initial != null && initial.isNotEmpty) {
+      await _handleLaunchAction(initial);
+    }
+    _launchActionSub = _bridge.launchActions.listen(_handleLaunchAction);
+  }
+
+  Future<void> _handleLaunchAction(String action) async {
+    if (!mounted) return;
+    switch (action) {
+      case 'expenses_pending':
+        _expensesTabKey.currentState?.setPendingOnly(true);
+        await _selectTab(0);
+      case 'expenses':
+        await _selectTab(0);
+      case 'insights':
+        await _selectTab(1);
+      case 'rewards':
+        await _selectTab(2);
+    }
+  }
+
+  @override
+  void dispose() {
+    _launchActionSub?.cancel();
+    super.dispose();
+  }
 
   Future<void> _openSettings() async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -121,6 +164,7 @@ class _HomeScreenState extends State<HomeScreen> {
             key: _expensesTabKey,
             storageService: widget.storageService,
             notificationService: widget.notificationService,
+            androidBridgeService: widget.androidBridgeService,
             initialDate: widget.initialDate,
             settingsVersion: _settingsVersion,
           ),

@@ -45,9 +45,25 @@ android {
 
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
+                val allowDebug = project.hasProperty("allowDebugReleaseSigning")
+                val isReleaseTask = gradle.startParameter.taskNames.any {
+                    it.contains("release", ignoreCase = true)
+                }
+                if (isReleaseTask && !allowDebug) {
+                    throw org.gradle.api.GradleException(
+                        "Missing android/key.properties for release signing. " +
+                            "Provide upload keystore config or pass -PallowDebugReleaseSigning=true for local testing."
+                    )
+                }
                 signingConfigs.getByName("debug")
             }
         }
