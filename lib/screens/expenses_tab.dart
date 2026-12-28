@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense_models.dart';
+import '../models/reminder_models.dart';
+import '../services/android_bridge_service.dart';
 import '../services/expense_storage_service.dart';
+import '../services/notification_service.dart';
 import '../utils/amount_expression.dart';
 import '../widgets/expense_charts.dart';
 import '../widgets/fintech_ui.dart';
@@ -12,19 +16,23 @@ class ExpensesTab extends StatefulWidget {
   const ExpensesTab({
     super.key,
     required this.storageService,
+    this.notificationService,
+    this.androidBridgeService,
     this.initialDate,
     this.settingsVersion = 0,
   });
 
   final ExpenseStorageService storageService;
+  final NotificationService? notificationService;
+  final AndroidBridgeService? androidBridgeService;
   final DateTime? initialDate;
   final int settingsVersion;
 
   @override
-  State<ExpensesTab> createState() => _ExpensesTabState();
+  State<ExpensesTab> createState() => ExpensesTabState();
 }
 
-class _ExpensesTabState extends State<ExpensesTab> {
+class ExpensesTabState extends State<ExpensesTab> {
   late int _selectedYear;
   late int _selectedMonth;
   late MonthlyExpenseRecord _record;
@@ -32,13 +40,26 @@ class _ExpensesTabState extends State<ExpensesTab> {
   bool _isLoading = true;
   bool _pendingOnly = false;
   bool _hideSummary = false;
+  int _loadRequestId = 0;
+  Timer? _salarySaveTimer;
+  MonthlyExpenseRecord? _pendingSalaryRecord;
 
   final TextEditingController _salaryController = TextEditingController();
+  final FocusNode _salaryFocusNode = FocusNode();
   final NumberFormat _currencyFormat = NumberFormat.currency(
     locale: 'en_IN',
     symbol: '₹',
     decimalDigits: 0,
   );
+
+  /// Currently selected month/year in the Expenses tab.
+  DateTime get selectedDate => DateTime(_selectedYear, _selectedMonth, 1);
+
+  /// Activates or clears the Pending-only checklist filter (used by launcher shortcuts).
+  void setPendingOnly(bool value) {
+    if (!mounted || _pendingOnly == value) return;
+    setState(() => _pendingOnly = value);
+  }
 
   @override
   void initState() {
@@ -47,14 +68,25 @@ class _ExpensesTabState extends State<ExpensesTab> {
     _selectedYear = now.year;
     _selectedMonth = now.month;
     _record = MonthlyExpenseRecord(year: _selectedYear, month: _selectedMonth);
+    _salaryFocusNode.addListener(_onSalaryFocusChanged);
     _loadSelectedMonth();
     _loadHideSummary();
   }
+
+  void _onSalaryFocusChanged() {
+    if (!_salaryFocusNode.hasFocus) {
+      flushPendingSalarySave();
+    }
+  }
+
+  /// Reloads the persisted privacy toggle when returning from other tabs.
+  Future<void> reloadHideSummary() => _loadHideSummary();
 
   Future<void> _loadHideSummary() async {
     final hidden = await widget.storageService.loadHideSummary();
     if (!mounted) return;
     setState(() => _hideSummary = hidden);
+    _syncWidgetInBackground();
   }
 
   @override
@@ -62,55 +94,123 @@ class _ExpensesTabState extends State<ExpensesTab> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.settingsVersion != widget.settingsVersion) {
       _loadSelectedMonth();
+      _loadHideSummary();
     }
   }
 
   @override
   void dispose() {
+    _salarySaveTimer?.cancel();
+    final pending = _pendingSalaryRecord;
+    _pendingSalaryRecord = null;
+    if (pending != null) {
+      widget.storageService.saveMonthRecord(pending);
+    }
+    _salaryFocusNode
+      ..removeListener(_onSalaryFocusChanged)
+      ..dispose();
     _salaryController.dispose();
     super.dispose();
   }
 
+  /// Flushes any debounced salary edit to storage immediately.
+  Future<void> flushPendingSalarySave() async {
+    _salarySaveTimer?.cancel();
+    _salarySaveTimer = null;
+    final pending = _pendingSalaryRecord;
+    _pendingSalaryRecord = null;
+    if (pending != null) {
+      await widget.storageService.saveMonthRecord(pending);
+    }
+  }
+
+  void _scheduleSalarySave(MonthlyExpenseRecord updated) {
+    setState(() {
+      _record = updated;
+      _carriedFromDate = null;
+    });
+    _pendingSalaryRecord = updated;
+    _salarySaveTimer?.cancel();
+    _salarySaveTimer = Timer(const Duration(milliseconds: 300), () {
+      flushPendingSalarySave();
+    });
+  }
+
   Future<void> _loadSelectedMonth() async {
+    final requestId = ++_loadRequestId;
     setState(() => _isLoading = true);
     final result = await widget.storageService.loadMonthWithCarryForward(
       _selectedYear,
       _selectedMonth,
     );
-    if (!mounted) return;
-    _salaryController.text = result.record.salary > 0
-        ? result.record.salary.toStringAsFixed(0)
-        : '';
+    if (!mounted || requestId != _loadRequestId) return;
+    _salaryController.text = formatEditableAmount(result.record.salary);
     setState(() {
       _record = result.record;
       _carriedFromDate = result.carriedFromDate;
       _isLoading = false;
     });
+    _syncWidgetInBackground();
+  }
+
+  NotificationService get _notificationService =>
+      widget.notificationService ?? LocalNotificationService.instance;
+
+  AndroidBridgeService get _bridge =>
+      widget.androidBridgeService ?? MethodChannelAndroidBridgeService.instance;
+
+  void _syncRemindersInBackground() {
+    unawaited(
+      _notificationService.syncReminders(
+        widget.storageService,
+        referenceDate: widget.initialDate,
+      ),
+    );
+  }
+
+  void _syncWidgetInBackground() {
+    final now = widget.initialDate ?? DateTime.now();
+    if (_record.year != now.year || _record.month != now.month) return;
+    final snapshot = buildWidgetSnapshot(
+      record: _record,
+      hideSummary: _hideSummary,
+      now: now,
+    );
+    unawaited(_bridge.syncWidget(snapshot));
   }
 
   Future<void> _saveRecord(MonthlyExpenseRecord updated) async {
+    _salarySaveTimer?.cancel();
+    _salarySaveTimer = null;
+    _pendingSalaryRecord = null;
     setState(() {
       _record = updated;
       _carriedFromDate = null;
     });
     await widget.storageService.saveMonthRecord(updated);
+    _syncRemindersInBackground();
+    _syncWidgetInBackground();
   }
 
-  void _changeMonth(int delta) {
+  Future<void> _changeMonth(int delta) async {
+    await flushPendingSalarySave();
+    if (!mounted) return;
     HapticFeedback.selectionClick();
     final next = DateTime(_selectedYear, _selectedMonth + delta, 1);
     _selectedYear = next.year;
     _selectedMonth = next.month;
-    _loadSelectedMonth();
+    await _loadSelectedMonth();
   }
 
-  void _jumpToCurrentMonth() {
+  Future<void> _jumpToCurrentMonth() async {
     HapticFeedback.lightImpact();
     final now = widget.initialDate ?? DateTime.now();
     if (_selectedYear == now.year && _selectedMonth == now.month) return;
+    await flushPendingSalarySave();
+    if (!mounted) return;
     _selectedYear = now.year;
     _selectedMonth = now.month;
-    _loadSelectedMonth();
+    await _loadSelectedMonth();
   }
 
   bool get _isCurrentMonth {
@@ -120,6 +220,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
 
   Future<void> _openMonthYearPicker() async {
     FocusManager.instance.primaryFocus?.unfocus();
+    await flushPendingSalarySave();
+    if (!mounted) return;
     HapticFeedback.lightImpact();
     final result = await showModalBottomSheet<(int, int)>(
       context: context,
@@ -140,6 +242,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
 
   Future<void> _openCategorySheet(CategoryExpenseItem item) async {
     FocusManager.instance.primaryFocus?.unfocus();
+    await flushPendingSalarySave();
+    if (!mounted) return;
     HapticFeedback.lightImpact();
     final result = await showModalBottomSheet<
         ({double amount, Map<String, double> subAmounts, bool isChecked})>(
@@ -166,6 +270,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
 
   Future<void> _openAdditionalIncomeSheet() async {
     FocusManager.instance.primaryFocus?.unfocus();
+    await flushPendingSalarySave();
+    if (!mounted) return;
     HapticFeedback.lightImpact();
     final result = await showModalBottomSheet<Map<String, double>>(
       context: context,
@@ -320,34 +426,41 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       const SizedBox(height: 20),
 
                       // Checklist Header + Quick Pending Filter
-                      Row(
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
-                          Expanded(
-                            child: Text(
-                              'Monthly Checklist',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                              ),
+                          Text(
+                            'Monthly Checklist',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          FintechPill(
-                            key: const Key('checklist_filter_pill'),
-                            label: _pendingOnly ? 'Pending' : 'All',
-                            compact: true,
-                            selected: _pendingOnly,
-                            onTap: () =>
-                                setState(() => _pendingOnly = !_pendingOnly),
-                          ),
-                          const SizedBox(width: 6),
-                          FintechPill(
-                            label:
-                                '${_record.checkedCount} / ${_record.items.length} done',
-                            compact: true,
-                            selected: true,
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              FintechPill(
+                                key: const Key('checklist_filter_pill'),
+                                label: _pendingOnly ? 'Pending' : 'All',
+                                compact: true,
+                                selected: _pendingOnly,
+                                onTap: () => setState(
+                                  () => _pendingOnly = !_pendingOnly,
+                                ),
+                              ),
+                              FintechPill(
+                                label:
+                                    '${_record.checkedCount} / ${_record.items.length} done',
+                                compact: true,
+                                selected: true,
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -428,17 +541,21 @@ class _ExpensesTabState extends State<ExpensesTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                isOverBudget ? 'OVER BUDGET BY' : 'REMAINING BALANCE',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: Colors.white.withValues(alpha: 0.65),
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
-                  fontSize: 10.5,
+              Expanded(
+                child: Text(
+                  isOverBudget ? 'OVER BUDGET BY' : 'REMAINING BALANCE',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    fontSize: 10.5,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -486,7 +603,10 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       HapticFeedback.selectionClick();
                       final next = !_hideSummary;
                       setState(() => _hideSummary = next);
-                      widget.storageService.saveHideSummary(next);
+                      _syncWidgetInBackground();
+                      widget.storageService.saveHideSummary(next).then((_) {
+                        _syncRemindersInBackground();
+                      });
                     },
                     icon: Icon(
                       _hideSummary
@@ -541,11 +661,15 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   color: Colors.white.withValues(alpha: 0.78),
                 ),
                 const SizedBox(width: 9),
-                Text(
-                  'Monthly Salary',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.82),
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: Text(
+                    'Monthly Salary',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.82),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -553,6 +677,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   child: TextField(
                     key: const Key('salary_input'),
                     controller: _salaryController,
+                    focusNode: _salaryFocusNode,
                     obscureText: _hideSummary,
                     onTapOutside: (_) =>
                         FocusManager.instance.primaryFocus?.unfocus(),
@@ -581,11 +706,14 @@ class _ExpensesTabState extends State<ExpensesTab> {
                         color: Colors.white.withValues(alpha: 0.75),
                         fontWeight: FontWeight.w600,
                       ),
-                      suffixText: hasAmountOperator(_salaryController.text)
+                      suffixText: (!_hideSummary &&
+                              hasAmountOperator(_salaryController.text))
                           ? ' = ${_currencyFormat.format(evaluateAmountExpression(_salaryController.text))}'
                           : null,
                       suffixStyle: theme.textTheme.labelMedium?.copyWith(
-                        color: const Color(0xFF5EEAD4),
+                        color: hasInvalidAmountToken(_salaryController.text)
+                            ? const Color(0xFFFDA4AF)
+                            : const Color(0xFF5EEAD4),
                         fontWeight: FontWeight.w700,
                       ),
                       hintText: '0',
@@ -595,7 +723,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                     ),
                     onChanged: (value) {
                       final parsed = evaluateAmountExpression(value);
-                      _saveRecord(_record.copyWith(salary: parsed));
+                      _scheduleSalarySave(_record.copyWith(salary: parsed));
                     },
                   ),
                 ),
@@ -606,86 +734,121 @@ class _ExpensesTabState extends State<ExpensesTab> {
           const SizedBox(height: 10),
 
           // Additional Income Row (Stock Profit, Dividend, Bonus, etc.)
-          InkWell(
-            key: const Key('additional_income_row'),
+          Material(
+            color: Colors.white.withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(12),
-            onTap: _openAdditionalIncomeSheet,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  width: 0.9,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.trending_up_rounded,
-                    size: 17,
-                    color: const Color(0xFF5EEAD4).withValues(alpha: 0.9),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const Key('additional_income_row'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: _openAdditionalIncomeSheet,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    width: 0.9,
                   ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      'Additional Income',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.82),
-                        fontWeight: FontWeight.w600,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.trending_up_rounded,
+                      size: 17,
+                      color: const Color(0xFF5EEAD4).withValues(alpha: 0.9),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        'Additional Income',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.82),
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  Text(
-                    _hideSummary
-                        ? '+₹ ••••'
-                        : (_record.totalAdditionalIncome > 0
-                            ? '+${_currencyFormat.format(_record.totalAdditionalIncome)}'
-                            : '+ Add'),
-                    key: const Key('additional_income_display'),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: _record.totalAdditionalIncome > 0
-                          ? const Color(0xFF5EEAD4)
-                          : Colors.white.withValues(alpha: 0.65),
-                      fontWeight: FontWeight.w700,
+                    Text(
+                      _hideSummary
+                          ? '+₹ ••••'
+                          : (_record.totalAdditionalIncome > 0
+                              ? '+${_currencyFormat.format(_record.totalAdditionalIncome)}'
+                              : '+ Add'),
+                      key: const Key('additional_income_display'),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: _record.totalAdditionalIncome > 0
+                            ? const Color(0xFF5EEAD4)
+                            : Colors.white.withValues(alpha: 0.65),
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 17,
-                    color: Colors.white.withValues(alpha: 0.55),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 17,
+                      color: Colors.white.withValues(alpha: 0.55),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
 
           const SizedBox(height: 16),
 
-          // Stats Row
+          // Stats Row (true Expenses vs Saved — keeping Savings out of Expenses)
           Row(
             children: [
               Expanded(
                 child: _HeroStatPill(
                   label: 'Total Expenses',
-                  value: _record.totalAllocated,
+                  value: _record.totalExpenses,
                   hidden: _hideSummary,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _HeroStatPill(
-                  label: 'Checked Paid',
-                  value: _record.totalChecked,
+                  label: 'Saved',
+                  value: _record.totalSavings,
                   hidden: _hideSummary,
                 ),
               ),
             ],
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(
+                _hideSummary
+                    ? 'Checked Paid: ₹ ••••'
+                    : 'Checked Paid: ${_currencyFormat.format(_record.totalChecked)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (!_hideSummary && _record.totalIncome > 0)
+                Text(
+                  'Savings rate: ${(_record.netSavingsRate * 100).toStringAsFixed(0)}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: const Color(0xFF5EEAD4),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: TweenAnimationBuilder<double>(
@@ -736,6 +899,14 @@ class _ExpensesTabState extends State<ExpensesTab> {
     final denominator = math.max(_record.totalAllocated, _record.totalIncome);
     final shareRatio =
         denominator > 0 ? (item.amount / denominator).clamp(0.0, 1.0) : 0.0;
+    final dueDay = (!item.isChecked && item.dueDayOfMonth != null)
+        ? clampDueDate(_record.year, _record.month, item.dueDayOfMonth!).day
+        : null;
+    final now = widget.initialDate ?? DateTime.now();
+    final isDueUrgent = dueDay != null &&
+        now.year == _record.year &&
+        now.month == _record.month &&
+        dueDay <= now.day;
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -750,6 +921,9 @@ class _ExpensesTabState extends State<ExpensesTab> {
                 key: Key('checkbox_${item.categoryId}'),
                 isChecked: item.isChecked,
                 accentColor: accentColor,
+                semanticLabel: item.isChecked
+                    ? 'Mark ${item.label} as pending'
+                    : 'Mark ${item.label} as paid',
                 onTap: () {
                   _saveRecord(
                     _record.updateItem(
@@ -819,6 +993,31 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (item.isSavings || dueDay != null) ...[
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          if (item.isSavings)
+                            const FintechPill(
+                              label: 'Savings',
+                              compact: true,
+                              selected: true,
+                              accentColor: Color(0xFF10B981),
+                            ),
+                          if (dueDay != null)
+                            FintechPill(
+                              key: Key('due_badge_${item.categoryId}'),
+                              label: 'Due ${formatOrdinalDay(dueDay)}',
+                              compact: true,
+                              selected: isDueUrgent,
+                              accentColor:
+                                  isDueUrgent ? const Color(0xFFF43F5E) : null,
+                            ),
+                        ],
+                      ),
+                    ],
                     if (item.amount > 0 && shareRatio > 0) ...[
                       const SizedBox(height: 6),
                       ClipRRect(
@@ -838,38 +1037,44 @@ class _ExpensesTabState extends State<ExpensesTab> {
                 ),
               ),
               const SizedBox(width: 10),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: item.amount > 0
-                      ? accentColor.withValues(alpha: 0.09)
-                      : colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 112),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: item.amount > 0
+                        ? accentColor.withValues(alpha: 0.09)
+                        : colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _hideSummary
+                        ? Text(
+                            '₹ ••••',
+                            key: Key('amount_display_${item.categoryId}'),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                              color: item.amount > 0
+                                  ? colorScheme.onSurface
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          )
+                        : AnimatedCurrencyText(
+                            key: Key('amount_display_${item.categoryId}'),
+                            value: item.amount,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: item.amount > 0
+                                  ? colorScheme.onSurface
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
                 ),
-                child: _hideSummary
-                    ? Text(
-                        '₹ ••••',
-                        key: Key('amount_display_${item.categoryId}'),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.0,
-                          color: item.amount > 0
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      )
-                    : AnimatedCurrencyText(
-                        key: Key('amount_display_${item.categoryId}'),
-                        value: item.amount,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: item.amount > 0
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
               ),
             ],
           ),
@@ -1071,7 +1276,10 @@ class _CategoryAmountSheetState extends State<_CategoryAmountSheet> {
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
-                keyboardType: TextInputType.text,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[\d.+\-]')),
                 ],

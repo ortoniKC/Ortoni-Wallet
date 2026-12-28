@@ -21,6 +21,22 @@ void main() {
       expect(hasAmountOperator('5000-500'), isTrue);
       expect(hasAmountOperator('5000'), isFalse);
       expect(hasAmountOperator(''), isFalse);
+      expect(hasAmountOperator('-'), isFalse);
+    });
+
+    test('detects malformed numeric tokens', () {
+      expect(hasInvalidAmountToken('100.5.2'), isTrue);
+      expect(hasInvalidAmountToken('500+100.5.2'), isTrue);
+      expect(hasInvalidAmountToken('100.'), isFalse);
+      expect(hasInvalidAmountToken('500+200.50'), isFalse);
+      expect(hasInvalidAmountToken(''), isFalse);
+    });
+
+    test('formats editable amounts without truncating decimals', () {
+      expect(formatEditableAmount(0), '');
+      expect(formatEditableAmount(5000), '5000');
+      expect(formatEditableAmount(1500.5), '1500.5');
+      expect(formatEditableAmount(1500.25), '1500.25');
     });
   });
 }

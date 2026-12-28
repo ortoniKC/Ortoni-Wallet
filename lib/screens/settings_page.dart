@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -6,8 +7,10 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/credit_card_models.dart';
 import '../models/expense_models.dart';
+import '../models/reminder_models.dart';
 import '../services/ai_card_prompt_service.dart';
 import '../services/expense_storage_service.dart';
+import '../services/notification_service.dart';
 import '../utils/backup_file_helper.dart';
 import '../widgets/fintech_ui.dart';
 import 'about_page.dart';
@@ -15,7 +18,9 @@ import 'about_page.dart';
 /// Full-screen Settings page with zero stacked popups:
 /// 1. Expense Categories & Recurrence Rules
 /// 2. My Credit Cards (Toggle / AI Prompt Import)
-/// 3. Appearance (Auto | Light | Dark) at the bottom
+/// 3. Backup & Restore
+/// 4. Reminders (opt-in local notifications)
+/// 5. Appearance (Auto | Light | Dark) at the bottom
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -23,10 +28,12 @@ class SettingsPage extends StatefulWidget {
     required this.themeMode,
     required this.onThemeModeChanged,
     required this.onChanged,
+    this.notificationService,
     this.initialDate,
   });
 
   final ExpenseStorageService storageService;
+  final NotificationService? notificationService;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final VoidCallback onChanged;
@@ -40,7 +47,21 @@ class _SettingsPageState extends State<SettingsPage> {
   late ThemeMode _themeMode;
   List<CategoryConfig> _template = [];
   List<CreditCardRuleConfig> _cards = [];
+  ReminderSettings _reminders = const ReminderSettings();
+  DateTime? _lastBackupAt;
   bool _loading = true;
+
+  NotificationService get _notificationService =>
+      widget.notificationService ?? LocalNotificationService.instance;
+
+  void _syncRemindersInBackground() {
+    unawaited(
+      _notificationService.syncReminders(
+        widget.storageService,
+        referenceDate: widget.initialDate,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -52,12 +73,41 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _loadAll() async {
     final template = await widget.storageService.loadExpenseTemplate();
     final cards = await widget.storageService.loadCreditCards();
+    final reminders = await widget.storageService.loadReminderSettings();
+    final lastBackupAt = await widget.storageService.loadLastBackupAt();
     if (!mounted) return;
     setState(() {
       _template = template;
       _cards = cards;
+      _reminders = reminders;
+      _lastBackupAt = lastBackupAt;
       _loading = false;
     });
+  }
+
+  Future<void> _saveReminders(
+    ReminderSettings next, {
+    bool requestPermission = false,
+  }) async {
+    if (requestPermission) {
+      final granted = await _notificationService.requestPermission();
+      if (!mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Notification permission denied. Enable it in Android Settings to use reminders.',
+              ),
+            ),
+          );
+        return;
+      }
+    }
+    setState(() => _reminders = next);
+    await widget.storageService.saveReminderSettings(next);
+    _syncRemindersInBackground();
   }
 
   Future<void> _saveTemplate(
@@ -67,17 +117,19 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _template = next);
     await widget.storageService.saveExpenseTemplate(next);
     final refDate = widget.initialDate ?? DateTime.now();
-    await widget.storageService.syncTemplateAdditionsToMonth(
+    final syncedToCurrent =
+        await widget.storageService.syncTemplateAdditionsToMonth(
       refDate.year,
       refDate.month,
       next,
     );
     widget.onChanged();
+    _syncRemindersInBackground();
     final currentMonthSaved = await widget.storageService.hasSavedMonth(
       refDate.year,
       refDate.month,
     );
-    if (!mounted || !currentMonthSaved || isAddition) return;
+    if (!mounted || !currentMonthSaved || isAddition || syncedToCurrent) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -122,8 +174,94 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (imported == null) return;
 
-    final next = List<CreditCardRuleConfig>.from(_cards)..add(imported);
+    final existingIds = _cards.map((c) => c.id).toSet();
+    var uniqueId = imported.id.trim().isEmpty
+        ? 'card_${DateTime.now().millisecondsSinceEpoch}'
+        : imported.id.trim();
+    if (existingIds.contains(uniqueId)) {
+      var suffix = 2;
+      while (existingIds.contains('${uniqueId}_$suffix')) {
+        suffix += 1;
+      }
+      uniqueId = '${uniqueId}_$suffix';
+    }
+
+    final next = List<CreditCardRuleConfig>.from(_cards)
+      ..add(imported.copyWith(id: uniqueId));
     await _saveCards(next);
+  }
+
+  Future<void> _confirmResetTemplate() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Categories?'),
+        content: const Text(
+          'This resets your category template to the default set for future months. Past saved months remain intact.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _saveTemplate(defaultExpenseTemplate());
+  }
+
+  void _deleteCategoryWithUndo(CategoryConfig cat) {
+    final index = _template.indexWhere((c) => c.id == cat.id);
+    if (index < 0) return;
+    final previous = List<CategoryConfig>.from(_template);
+    final next = _template.where((c) => c.id != cat.id).toList();
+    setState(() => _template = next);
+    widget.storageService.saveExpenseTemplate(next).then((_) {
+      widget.onChanged();
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 4),
+          content: Text('Removed "${cat.label}" from future months.'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              if (!mounted) return;
+              _saveTemplate(previous, isAddition: true);
+            },
+          ),
+        ),
+      );
+  }
+
+  void _removeCardWithUndo(CreditCardRuleConfig card) {
+    final previous = List<CreditCardRuleConfig>.from(_cards);
+    final next = _cards.where((c) => c.id != card.id).toList();
+    _saveCards(next);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 4),
+          content: Text('Removed ${card.shortName}.'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () {
+              if (!mounted) return;
+              _saveCards(previous);
+            },
+          ),
+        ),
+      );
   }
 
   Future<void> _openExportSheet() async {
@@ -134,7 +272,16 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _ExportBackupSheet(backup: backup),
+      builder: (_) => _ExportBackupSheet(
+        backup: backup,
+        storageService: widget.storageService,
+        onBackupExported: (exportedAt) {
+          if (mounted) {
+            setState(() => _lastBackupAt = exportedAt);
+          }
+          _syncRemindersInBackground();
+        },
+      ),
     );
   }
 
@@ -148,10 +295,13 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (restored == null || !mounted) return;
 
-    widget.onThemeModeChanged(restored.themeMode);
+    final persistedTheme = await widget.storageService.loadThemeMode();
+    if (!mounted) return;
+    widget.onThemeModeChanged(persistedTheme);
     widget.onChanged();
-    setState(() => _themeMode = restored.themeMode);
+    setState(() => _themeMode = persistedTheme);
     await _loadAll();
+    _syncRemindersInBackground();
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -187,7 +337,7 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
               children: [
                 // Section 1: Expense Categories
-                _SectionHeader(
+                const _SectionHeader(
                   title: 'Expense Categories',
                   subtitle:
                       'Changes apply to new months. Past saved months stay intact.',
@@ -211,9 +361,14 @@ class _SettingsPageState extends State<SettingsPage> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        cat.subcategories.isEmpty
-                            ? cat.recurrence.label
-                            : '${cat.subcategories.length} subcategories • ${cat.recurrence.label}',
+                        [
+                          if (cat.isSavings) 'Savings',
+                          if (cat.dueDayOfMonth != null)
+                            'Due ${formatOrdinalDay(cat.dueDayOfMonth!)}',
+                          if (cat.subcategories.isNotEmpty)
+                            '${cat.subcategories.length} subcategories',
+                          cat.recurrence.label,
+                        ].join(' • '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -234,12 +389,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 size: 20,
                                 color: colorScheme.error,
                               ),
-                              onPressed: () {
-                                final next = _template
-                                    .where((c) => c.id != cat.id)
-                                    .toList();
-                                _saveTemplate(next);
-                              },
+                              onPressed: () => _deleteCategoryWithUndo(cat),
                             ),
                         ],
                       ),
@@ -260,7 +410,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     const SizedBox(width: 10),
                     OutlinedButton(
-                      onPressed: () => _saveTemplate(defaultExpenseTemplate()),
+                      onPressed: _confirmResetTemplate,
                       child: const Text('Reset'),
                     ),
                   ],
@@ -311,11 +461,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton.icon(
-                        onPressed: () {
-                          final next =
-                              _cards.where((c) => c.id != card.id).toList();
-                          _saveCards(next);
-                        },
+                        onPressed: () => _removeCardWithUndo(card),
                         icon: Icon(
                           Icons.delete_outline_rounded,
                           size: 16,
@@ -371,8 +517,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           'Export Backup',
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
-                        subtitle: const Text(
-                          'Save or share a .json backup file',
+                        subtitle: Text(
+                          _lastBackupAt != null
+                              ? 'Last backup: ${DateFormat('d MMM yyyy').format(_lastBackupAt!)}'
+                              : 'Save or share a .json backup file',
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
                       ),
@@ -415,7 +563,167 @@ class _SettingsPageState extends State<SettingsPage> {
 
                 const SizedBox(height: 28),
 
-                // Section 4 (Bottom): Appearance Theme Toggle
+                // Section 4: Reminders (opt-in local Android notifications)
+                const _SectionHeader(
+                  title: 'Reminders',
+                  subtitle:
+                      'Opt-in local notifications. Exact amounts stay hidden when Privacy Mode is on.',
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  key: const Key('reminders_card'),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FintechToggleRow(
+                        key: const Key('reminder_bills_switch'),
+                        title: 'Bill Due Reminders',
+                        subtitle:
+                            'Notify before unpaid categories with a due day',
+                        value: _reminders.billRemindersEnabled,
+                        onChanged: (enabled) => _saveReminders(
+                          _reminders.copyWith(billRemindersEnabled: enabled),
+                          requestPermission: enabled,
+                        ),
+                      ),
+                      if (_reminders.billRemindersEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final d in const [0, 1, 2, 3])
+                                    FintechPill(
+                                      label: d == 0
+                                          ? 'On due day'
+                                          : '${d}d before',
+                                      compact: true,
+                                      selected: _reminders.leadDays == d,
+                                      onTap: () => _saveReminders(
+                                        _reminders.copyWith(leadDays: d),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                key: const Key('reminder_time_btn'),
+                                onPressed: () async {
+                                  final picked = await showTimePicker(
+                                    context: context,
+                                    initialTime: TimeOfDay(
+                                      hour: _reminders.hour,
+                                      minute: _reminders.minute,
+                                    ),
+                                  );
+                                  if (picked == null || !mounted) return;
+                                  await _saveReminders(
+                                    _reminders.copyWith(
+                                      hour: picked.hour,
+                                      minute: picked.minute,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.schedule_rounded,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  'Time: ${TimeOfDay(hour: _reminders.hour, minute: _reminders.minute).format(context)}',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.35),
+                      ),
+                      FintechToggleRow(
+                        key: const Key('reminder_month_start_switch'),
+                        title: 'Month-Start Rollover',
+                        subtitle:
+                            'Remind on the ${formatOrdinalDay(_reminders.monthStartDay)} to review carried-forward bills',
+                        value: _reminders.monthStartEnabled,
+                        onChanged: (enabled) => _saveReminders(
+                          _reminders.copyWith(monthStartEnabled: enabled),
+                          requestPermission: enabled,
+                        ),
+                      ),
+                      if (_reminders.monthStartEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final day in const [1, 2, 5, 10])
+                                FintechPill(
+                                  label: formatOrdinalDay(day),
+                                  compact: true,
+                                  selected: _reminders.monthStartDay == day,
+                                  onTap: () => _saveReminders(
+                                    _reminders.copyWith(monthStartDay: day),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.35),
+                      ),
+                      FintechToggleRow(
+                        key: const Key('reminder_backup_switch'),
+                        title: 'Periodic Backup Reminder',
+                        subtitle:
+                            'Every ${_reminders.backupIntervalDays} days since your last backup',
+                        value: _reminders.backupReminderEnabled,
+                        onChanged: (enabled) => _saveReminders(
+                          _reminders.copyWith(backupReminderEnabled: enabled),
+                          requestPermission: enabled,
+                        ),
+                      ),
+                      if (_reminders.backupReminderEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final interval in const [14, 30, 60])
+                                FintechPill(
+                                  label: '${interval}d',
+                                  compact: true,
+                                  selected:
+                                      _reminders.backupIntervalDays == interval,
+                                  onTap: () => _saveReminders(
+                                    _reminders.copyWith(
+                                      backupIntervalDays: interval,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                // Section 5 (Bottom): Appearance Theme Toggle
                 const _SectionHeader(
                   title: 'Appearance',
                   subtitle: 'Choose Auto (system default), Light, or Dark mode.',
@@ -541,6 +849,8 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
   late String _iconKey;
   late int _colorValue;
   late RecurrenceRule _recurrence;
+  late CategoryType _categoryType;
+  int? _dueDayOfMonth;
   RecurrenceRule _newSubRecurrence = RecurrenceRule.monthly;
   late List<SubcategoryConfig> _subcategories;
 
@@ -553,6 +863,8 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
     _iconKey = e?.iconKey ?? 'others';
     _colorValue = e?.colorValue ?? expenseColorPalette.first;
     _recurrence = e?.recurrence ?? RecurrenceRule.monthly;
+    _categoryType = e?.categoryType ?? CategoryType.expense;
+    _dueDayOfMonth = e?.dueDayOfMonth;
     _subcategories = List<SubcategoryConfig>.from(e?.subcategories ?? []);
   }
 
@@ -568,10 +880,27 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
     final text = _newSubCtrl.text.trim();
     if (text.isEmpty) return;
     HapticFeedback.lightImpact();
-    final id = text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    final sanitized = text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final baseId = sanitized.isEmpty ? 'sub' : sanitized;
+    final existingIds = _subcategories.map((s) => s.id).toSet();
+    var uniqueId = baseId;
+    if (existingIds.contains(uniqueId)) {
+      var suffix = 2;
+      while (existingIds.contains('${baseId}_$suffix')) {
+        suffix += 1;
+      }
+      uniqueId = '${baseId}_$suffix';
+    }
     setState(() {
       _subcategories.add(
-        SubcategoryConfig(id: id, label: text, recurrence: _newSubRecurrence),
+        SubcategoryConfig(
+          id: uniqueId,
+          label: text,
+          recurrence: _newSubRecurrence,
+        ),
       );
       _newSubCtrl.clear();
     });
@@ -580,8 +909,12 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
   void _save() {
     final label = _labelCtrl.text.trim();
     if (label.isEmpty) return;
+    final sanitized = label
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
     final id = widget.existing?.id ??
-        '${label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}_${DateTime.now().millisecondsSinceEpoch}';
+        '${sanitized.isEmpty ? 'category' : sanitized}_${DateTime.now().millisecondsSinceEpoch}';
     Navigator.of(context).pop(
       CategoryConfig(
         id: id,
@@ -590,6 +923,8 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
         iconKey: _iconKey,
         colorValue: _colorValue,
         recurrence: _recurrence,
+        categoryType: _categoryType,
+        dueDayOfMonth: _dueDayOfMonth,
         subcategories: _subcategories,
       ),
     );
@@ -636,6 +971,31 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
                   ),
                   const SizedBox(height: 14),
                   Text(
+                    'Category Type',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FintechSegmentedControl<CategoryType>(
+                    key: const Key('cat_type_segmented_control'),
+                    selected: _categoryType,
+                    items: const [
+                      (
+                        value: CategoryType.expense,
+                        label: 'Expense',
+                        icon: Icons.receipt_long_rounded,
+                      ),
+                      (
+                        value: CategoryType.savings,
+                        label: 'Savings',
+                        icon: Icons.savings_rounded,
+                      ),
+                    ],
+                    onChanged: (type) => setState(() => _categoryType = type),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
                     'Carry Forward Rule',
                     style: theme.textTheme.labelLarge?.copyWith(
                       fontWeight: FontWeight.w600,
@@ -650,6 +1010,87 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
                         label: rule.label,
                         selected: rule == _recurrence,
                         onTap: () => setState(() => _recurrence = rule),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Due Day of Month (Optional)',
+                      isDense: true,
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<int?>(
+                        key: const Key('cat_due_day_dropdown'),
+                        isExpanded: true,
+                        isDense: true,
+                        value: _dueDayOfMonth,
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text('None'),
+                          ),
+                          for (var day = 1; day <= 31; day++)
+                            DropdownMenuItem<int?>(
+                              value: day,
+                              child: Text(formatOrdinalDay(day)),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _dueDayOfMonth = value),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Icon',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: expenseIconRegistry.entries.map((entry) {
+                      final selected = entry.key == _iconKey;
+                      return Semantics(
+                        button: true,
+                        selected: selected,
+                        label: entry.key,
+                        child: InkWell(
+                          key: Key('cat_icon_${entry.key}'),
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => setState(() => _iconKey = entry.key),
+                          child: AnimatedContainer(
+                            duration: AppTokens.fast,
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? Color(_colorValue).withValues(alpha: 0.18)
+                                  : theme.colorScheme.surfaceContainerHighest
+                                      .withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selected
+                                    ? Color(_colorValue)
+                                    : Colors.transparent,
+                                width: 1.6,
+                              ),
+                            ),
+                            child: Icon(
+                              entry.value,
+                              size: 20,
+                              color: selected
+                                  ? readableAccentColor(
+                                      Color(_colorValue),
+                                      theme.brightness,
+                                    )
+                                  : theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                       );
                     }).toList(),
                   ),
@@ -736,20 +1177,20 @@ class _CategoryEditorPageState extends State<_CategoryEditorPage> {
                   if (_subcategories.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Divider(),
-                    for (final sub in _subcategories)
+                    for (var i = 0; i < _subcategories.length; i++)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         title: Text(
-                          sub.label,
+                          _subcategories[i].label,
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        subtitle: Text(sub.recurrence.label),
+                        subtitle: Text(_subcategories[i].recurrence.label),
                         trailing: IconButton(
                           icon: const Icon(Icons.close_rounded, size: 18),
                           onPressed: () {
                             setState(() {
-                              _subcategories.removeWhere((s) => s.id == sub.id);
+                              _subcategories.removeAt(i);
                             });
                           },
                         ),
@@ -924,44 +1365,78 @@ class _AiCardImportPageState extends State<_AiCardImportPage> {
 }
 
 class _ExportBackupSheet extends StatelessWidget {
-  const _ExportBackupSheet({required this.backup});
+  const _ExportBackupSheet({
+    required this.backup,
+    required this.storageService,
+    required this.onBackupExported,
+  });
 
   final AppBackupData backup;
+  final ExpenseStorageService storageService;
+  final ValueChanged<DateTime> onBackupExported;
 
   String get _fileName {
     final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
     return 'ortoni_wallet_backup_$dateTag.json';
   }
 
+  Future<void> _recordExport() async {
+    final now = DateTime.now();
+    await storageService.saveLastBackupAt(now);
+    onBackupExported(now);
+  }
+
   Future<void> _saveFile(BuildContext context) async {
-    final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
-    final savedUri = await FilePicker.saveFile(
-      fileName: _fileName,
-      bytes: bytes,
-      mimeType: 'application/json',
-      dialogTitle: 'Save Ortoni Wallet Backup',
-    );
-    if (savedUri == null || !context.mounted) return;
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Backup saved as $_fileName')),
-    );
+    try {
+      final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
+      final savedUri = await FilePicker.saveFile(
+        fileName: _fileName,
+        bytes: bytes,
+        mimeType: 'application/json',
+        dialogTitle: 'Save Ortoni Wallet Backup',
+      );
+      if (savedUri == null) return;
+      await _recordExport();
+      if (!context.mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Backup saved as $_fileName')),
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to save backup file. Try Share or Copy JSON.'),
+        ),
+      );
+    }
   }
 
   Future<void> _shareFile(BuildContext context) async {
-    final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
-    final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
-    final file = await createOrtoniBackupXFile(_fileName, bytes);
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [file],
-        subject: 'Ortoni Wallet Backup ($dateTag)',
-      ),
-    );
+    try {
+      final dateTag = DateFormat('yyyy-MM-dd').format(backup.exportedAt);
+      final bytes = Uint8List.fromList(utf8.encode(backup.toPrettyJsonString()));
+      final file = await createOrtoniBackupXFile(_fileName, bytes);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [file],
+          subject: 'Ortoni Wallet Backup ($dateTag)',
+        ),
+      );
+      await _recordExport();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to share backup file. Try Copy JSON instead.'),
+        ),
+      );
+    }
   }
 
   Future<void> _copyJson(BuildContext context) async {
     await Clipboard.setData(ClipboardData(text: backup.toPrettyJsonString()));
+    await _recordExport();
     if (!context.mounted) return;
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -976,7 +1451,7 @@ class _ExportBackupSheet extends StatelessWidget {
 
     return FintechBottomSheetFrame(
       title: 'Export Backup',
-      subtitle: 'All historical expenses, categories, card rules & theme',
+      subtitle: 'Expenses, categories, goals, card rules & settings',
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Column(
@@ -986,26 +1461,47 @@ class _ExportBackupSheet extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                color:
+                    colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FintechPill(
-                    label: '${backup.monthlyRecords.length} months',
-                    compact: true,
-                    selected: true,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FintechPill(
+                        label: '${backup.monthlyRecords.length} months',
+                        compact: true,
+                        selected: true,
+                      ),
+                      FintechPill(
+                        label: '${backup.expenseTemplate.length} categories',
+                        compact: true,
+                      ),
+                      FintechPill(
+                        label: '${backup.creditCards.length} cards',
+                        compact: true,
+                      ),
+                      if (backup.savingsGoals.isNotEmpty)
+                        FintechPill(
+                          label: '${backup.savingsGoals.length} goals',
+                          compact: true,
+                        ),
+                    ],
                   ),
-                  FintechPill(
-                    label: '${backup.expenseTemplate.length} categories',
-                    compact: true,
-                  ),
-                  FintechPill(
-                    label: '${backup.creditCards.length} cards',
-                    compact: true,
-                  ),
+                  if (backup.skippedCorruptCount > 0) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Note: ${backup.skippedCorruptCount} corrupted month record(s) were skipped.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1210,6 +1706,11 @@ class _ImportBackupSheetState extends State<_ImportBackupSheet> {
                           label: '${parsed.creditCards.length} cards',
                           compact: true,
                         ),
+                        if (parsed.savingsGoals.isNotEmpty)
+                          FintechPill(
+                            label: '${parsed.savingsGoals.length} goals',
+                            compact: true,
+                          ),
                       ],
                     ),
                   ],

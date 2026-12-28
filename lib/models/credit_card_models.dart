@@ -122,9 +122,17 @@ enum RewardModelType {
   rewardPoints;
 
   static RewardModelType fromString(String? value) {
-    return value == 'rewardPoints' || value == 'points'
-        ? RewardModelType.rewardPoints
-        : RewardModelType.cashbackPercent;
+    return tryParse(value) ?? RewardModelType.cashbackPercent;
+  }
+
+  static RewardModelType? tryParse(String? value) {
+    if (value == 'rewardPoints' || value == 'points') {
+      return RewardModelType.rewardPoints;
+    }
+    if (value == 'cashbackPercent' || value == 'cashback') {
+      return RewardModelType.cashbackPercent;
+    }
+    return null;
   }
 }
 

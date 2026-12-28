@@ -17,8 +17,12 @@ class LocalBiometricAuthService implements BiometricAuthService {
 
   final LocalAuthentication _localAuth;
 
+  /// Human-readable reason for the most recent authentication failure, if any.
+  String? lastErrorMessage;
+
   @override
   Future<bool> authenticate() async {
+    lastErrorMessage = null;
     if (kIsWeb) {
       return true;
     }
@@ -32,7 +36,7 @@ class LocalBiometricAuthService implements BiometricAuthService {
 
       return await _localAuth.authenticate(
         localizedReason:
-            'Unlock Ortoni Wallet with fingerprint or device PIN',
+            'Unlock Ortoni Wallet with biometrics or device PIN',
         options: const AuthenticationOptions(
           stickyAuth: true,
           biometricOnly: false,
@@ -44,6 +48,13 @@ class LocalBiometricAuthService implements BiometricAuthService {
           e.code == auth_error.notEnrolled ||
           e.code == auth_error.passcodeNotSet) {
         return true;
+      }
+      if (e.code == auth_error.lockedOut) {
+        lastErrorMessage =
+            'Too many failed attempts. Wait briefly or unlock using your device PIN.';
+      } else if (e.code == auth_error.permanentlyLockedOut) {
+        lastErrorMessage =
+            'Biometrics are locked. Unlock your device with PIN/Pattern and try again.';
       }
       return false;
     } on MissingPluginException {

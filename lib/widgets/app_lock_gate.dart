@@ -27,6 +27,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _isLocked = true;
   bool _isAuthenticating = false;
   bool _authFailed = false;
+  String? _authErrorMessage;
   DateTime? _backgroundedAt;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
@@ -36,7 +37,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _promptUnlock();
+      if (mounted) _promptUnlock();
     });
   }
 
@@ -59,6 +60,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
           setState(() {
             _isLocked = true;
             _authFailed = false;
+            _authErrorMessage = null;
           });
         }
         _promptUnlock();
@@ -71,15 +73,28 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     setState(() {
       _isAuthenticating = true;
       _authFailed = false;
+      _authErrorMessage = null;
     });
 
-    final ok = await widget.authService.authenticate();
-    if (!mounted) return;
-    setState(() {
-      _isAuthenticating = false;
-      _isLocked = !ok;
-      _authFailed = !ok;
-    });
+    var ok = false;
+    try {
+      ok = await widget.authService.authenticate();
+    } catch (_) {
+      ok = false;
+    } finally {
+      if (mounted) {
+        final service = widget.authService;
+        final errorDetail = (!ok && service is LocalBiometricAuthService)
+            ? service.lastErrorMessage
+            : null;
+        setState(() {
+          _isAuthenticating = false;
+          _isLocked = !ok;
+          _authFailed = !ok;
+          _authErrorMessage = errorDetail;
+        });
+      }
+    }
   }
 
   @override
@@ -93,6 +108,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
               key: const Key('app_lock_screen'),
               isAuthenticating: _isAuthenticating,
               authFailed: _authFailed,
+              authErrorMessage: _authErrorMessage,
               onUnlockTap: () {
                 HapticFeedback.lightImpact();
                 _promptUnlock();
@@ -111,11 +127,13 @@ class _LockScreen extends StatelessWidget {
     super.key,
     required this.isAuthenticating,
     required this.authFailed,
+    this.authErrorMessage,
     required this.onUnlockTap,
   });
 
   final bool isAuthenticating;
   final bool authFailed;
+  final String? authErrorMessage;
   final VoidCallback onUnlockTap;
 
   @override
@@ -175,8 +193,9 @@ class _LockScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     authFailed
-                        ? 'Authentication cancelled or failed. Try again to unlock.'
-                        : 'Protected on-device with fingerprint & PIN security.',
+                        ? (authErrorMessage ??
+                            'Authentication cancelled or failed. Try again to unlock.')
+                        : 'Protected on-device with biometrics or device PIN.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: authFailed
@@ -199,11 +218,11 @@ class _LockScreen extends StatelessWidget {
                                 color: colorScheme.onPrimary,
                               ),
                             )
-                          : const Icon(Icons.fingerprint_rounded),
+                          : const Icon(Icons.lock_open_rounded),
                       label: Text(
                         isAuthenticating
                             ? 'Verifying...'
-                            : 'Unlock with Fingerprint',
+                            : 'Unlock Ortoni Wallet',
                       ),
                     ),
                   ),

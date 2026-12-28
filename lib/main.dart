@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
+import 'services/android_bridge_service.dart';
 import 'services/biometric_auth_service.dart';
 import 'services/expense_storage_service.dart';
+import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_lock_gate.dart';
 
@@ -22,12 +24,16 @@ class OrtoniWalletApp extends StatefulWidget {
     super.key,
     required this.storageService,
     this.authService,
+    this.notificationService,
+    this.androidBridgeService,
     this.initialThemeMode = ThemeMode.system,
     this.initialDate,
   });
 
   final ExpenseStorageService storageService;
   final BiometricAuthService? authService;
+  final NotificationService? notificationService;
+  final AndroidBridgeService? androidBridgeService;
   final ThemeMode initialThemeMode;
   final DateTime? initialDate;
 
@@ -63,6 +69,8 @@ class _OrtoniWalletAppState extends State<OrtoniWalletApp> {
         authService: _authService,
         child: HomeScreen(
           storageService: widget.storageService,
+          notificationService: widget.notificationService,
+          androidBridgeService: widget.androidBridgeService,
           themeMode: _themeMode,
           onThemeModeChanged: _updateThemeMode,
           initialDate: widget.initialDate,

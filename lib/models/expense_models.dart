@@ -22,6 +22,45 @@ enum RecurrenceRule {
   }
 }
 
+/// Whether a category represents a true living/debt expense or money set aside as savings.
+enum CategoryType {
+  expense(id: 'expense', label: 'Expense'),
+  savings(id: 'savings', label: 'Savings');
+
+  const CategoryType({
+    required this.id,
+    required this.label,
+  });
+
+  final String id;
+  final String label;
+
+  static CategoryType fromId(String? id) {
+    return CategoryType.values.firstWhere(
+      (t) => t.id == id,
+      orElse: () => CategoryType.expense,
+    );
+  }
+
+  /// Auto-classifies legacy categories missing an explicit `categoryType`.
+  static CategoryType inferFrom({
+    required String id,
+    required String label,
+    String iconKey = '',
+  }) {
+    final normId = id.trim().toLowerCase();
+    final normLabel = label.trim().toLowerCase();
+    if (normId == 'savings' || iconKey == 'savings') {
+      return CategoryType.savings;
+    }
+    const keywords = ['saving', 'invest', 'sip', 'ppf', 'elss', 'nps'];
+    if (keywords.any((k) => normId.contains(k) || normLabel.contains(k))) {
+      return CategoryType.savings;
+    }
+    return CategoryType.expense;
+  }
+}
+
 /// Tree-shakeable icon registry for configurable expense categories.
 const Map<String, IconData> expenseIconRegistry = {
   'emi': Icons.account_balance_rounded,
@@ -103,6 +142,8 @@ class CategoryConfig {
     this.iconKey = 'others',
     this.colorValue = 0xFF64748B,
     this.recurrence = RecurrenceRule.monthly,
+    this.categoryType = CategoryType.expense,
+    this.dueDayOfMonth,
     this.subcategories = const [],
   });
 
@@ -112,10 +153,15 @@ class CategoryConfig {
   final String iconKey;
   final int colorValue;
   final RecurrenceRule recurrence;
+  final CategoryType categoryType;
+
+  /// Optional day-of-month due date (`1..31`), clamped cleanly for shorter months.
+  final int? dueDayOfMonth;
   final List<SubcategoryConfig> subcategories;
 
   IconData get icon => resolveExpenseIcon(iconKey);
   Color get color => Color(colorValue);
+  bool get isSavings => categoryType == CategoryType.savings;
 
   CategoryConfig copyWith({
     String? id,
@@ -124,6 +170,9 @@ class CategoryConfig {
     String? iconKey,
     int? colorValue,
     RecurrenceRule? recurrence,
+    CategoryType? categoryType,
+    int? dueDayOfMonth,
+    bool clearDueDay = false,
     List<SubcategoryConfig>? subcategories,
   }) {
     return CategoryConfig(
@@ -133,6 +182,9 @@ class CategoryConfig {
       iconKey: iconKey ?? this.iconKey,
       colorValue: colorValue ?? this.colorValue,
       recurrence: recurrence ?? this.recurrence,
+      categoryType: categoryType ?? this.categoryType,
+      dueDayOfMonth:
+          clearDueDay ? null : (dueDayOfMonth ?? this.dueDayOfMonth),
       subcategories: subcategories ?? this.subcategories,
     );
   }
@@ -144,22 +196,49 @@ class CategoryConfig {
         'iconKey': iconKey,
         'colorValue': colorValue,
         'recurrence': recurrence.id,
+        'categoryType': categoryType.id,
+        if (dueDayOfMonth != null) 'dueDayOfMonth': dueDayOfMonth,
         if (subcategories.isNotEmpty)
           'subcategories': subcategories.map((s) => s.toJson()).toList(),
       };
 
   factory CategoryConfig.fromJson(Map<String, dynamic> json) {
-    final rawSubs = (json['subcategories'] as List<dynamic>?) ?? [];
+    final rawSubsField = json['subcategories'];
+    if (rawSubsField != null && rawSubsField is! List) {
+      throw const FormatException('Category subcategories must be a list.');
+    }
+    final rawSubs = (rawSubsField as List<dynamic>?) ?? const [];
+    final parsedSubs = <SubcategoryConfig>[];
+    for (final entry in rawSubs) {
+      if (entry is! Map<String, dynamic>) {
+        throw const FormatException('Each subcategory must be a JSON object.');
+      }
+      parsedSubs.add(SubcategoryConfig.fromJson(entry));
+    }
+    final rawDue = json['dueDayOfMonth'];
+    if (rawDue != null && (rawDue is! num || !rawDue.isFinite)) {
+      throw const FormatException('dueDayOfMonth must be a number (1..31).');
+    }
+    final dueDay = rawDue?.toInt().clamp(1, 31);
+
+    final id = json['id'] as String? ?? 'others';
+    final label = json['label'] as String? ?? 'Category';
+    final iconKey = json['iconKey'] as String? ?? 'others';
+    final rawType = json['categoryType'] as String?;
+    final categoryType = rawType != null
+        ? CategoryType.fromId(rawType)
+        : CategoryType.inferFrom(id: id, label: label, iconKey: iconKey);
+
     return CategoryConfig(
-      id: json['id'] as String? ?? 'others',
-      label: json['label'] as String? ?? 'Category',
+      id: id,
+      label: label,
       subtitle: json['subtitle'] as String? ?? '',
-      iconKey: json['iconKey'] as String? ?? 'others',
+      iconKey: iconKey,
       colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF64748B,
       recurrence: RecurrenceRule.fromId(json['recurrence'] as String?),
-      subcategories: rawSubs
-          .map((e) => SubcategoryConfig.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      categoryType: categoryType,
+      dueDayOfMonth: dueDay,
+      subcategories: parsedSubs,
     );
   }
 }
@@ -206,6 +285,7 @@ List<CategoryConfig> defaultExpenseTemplate() => const [
         iconKey: 'savings',
         colorValue: 0xFF10B981,
         recurrence: RecurrenceRule.monthly,
+        categoryType: CategoryType.savings,
         subcategories: [
           SubcategoryConfig(id: 'mf', label: 'MF'),
           SubcategoryConfig(id: 'elss', label: 'ELSS'),
@@ -296,6 +376,8 @@ class CategoryExpenseItem {
     this.subtitle = '',
     this.iconKey = 'others',
     this.colorValue = 0xFF64748B,
+    this.categoryType = CategoryType.expense,
+    this.dueDayOfMonth,
     this.amount = 0,
     this.isChecked = false,
     this.subAmounts = const {},
@@ -314,6 +396,8 @@ class CategoryExpenseItem {
       subtitle: config.subtitle,
       iconKey: config.iconKey,
       colorValue: config.colorValue,
+      categoryType: config.categoryType,
+      dueDayOfMonth: config.dueDayOfMonth,
       amount: amount,
       isChecked: isChecked,
       subAmounts: subAmounts,
@@ -326,6 +410,8 @@ class CategoryExpenseItem {
   final String subtitle;
   final String iconKey;
   final int colorValue;
+  final CategoryType categoryType;
+  final int? dueDayOfMonth;
   final double amount;
   final bool isChecked;
   final Map<String, double> subAmounts;
@@ -333,6 +419,7 @@ class CategoryExpenseItem {
 
   IconData get icon => resolveExpenseIcon(iconKey);
   Color get color => Color(colorValue);
+  bool get isSavings => categoryType == CategoryType.savings;
 
   CategoryExpenseItem copyWith({
     String? categoryId,
@@ -340,6 +427,9 @@ class CategoryExpenseItem {
     String? subtitle,
     String? iconKey,
     int? colorValue,
+    CategoryType? categoryType,
+    int? dueDayOfMonth,
+    bool clearDueDay = false,
     double? amount,
     bool? isChecked,
     Map<String, double>? subAmounts,
@@ -351,6 +441,9 @@ class CategoryExpenseItem {
       subtitle: subtitle ?? this.subtitle,
       iconKey: iconKey ?? this.iconKey,
       colorValue: colorValue ?? this.colorValue,
+      categoryType: categoryType ?? this.categoryType,
+      dueDayOfMonth:
+          clearDueDay ? null : (dueDayOfMonth ?? this.dueDayOfMonth),
       amount: amount ?? this.amount,
       isChecked: isChecked ?? this.isChecked,
       subAmounts: subAmounts ?? this.subAmounts,
@@ -364,6 +457,8 @@ class CategoryExpenseItem {
         'subtitle': subtitle,
         'iconKey': iconKey,
         'colorValue': colorValue,
+        'categoryType': categoryType.id,
+        if (dueDayOfMonth != null) 'dueDayOfMonth': dueDayOfMonth,
         'amount': amount,
         'isChecked': isChecked,
         if (subAmounts.isNotEmpty) 'subAmounts': subAmounts,
@@ -379,10 +474,19 @@ class CategoryExpenseItem {
         id: id,
         label: json['label'] as String? ?? id,
         subtitle: json['subtitle'] as String? ?? '',
+        categoryType: CategoryType.inferFrom(
+          id: id,
+          label: json['label'] as String? ?? id,
+          iconKey: json['iconKey'] as String? ?? '',
+        ),
       ),
     );
 
-    final rawSub = json['subAmounts'] as Map<String, dynamic>?;
+    final rawSubField = json['subAmounts'];
+    if (rawSubField != null && rawSubField is! Map<String, dynamic>) {
+      throw const FormatException('subAmounts must be a JSON object.');
+    }
+    final rawSub = rawSubField as Map<String, dynamic>?;
     final parsedSub = <String, double>{};
     if (rawSub != null) {
       for (final entry in rawSub.entries) {
@@ -391,27 +495,57 @@ class CategoryExpenseItem {
       }
     }
 
-    final rawSubConfigs = json['subcategories'] as List<dynamic>?;
-    final parsedSubConfigs = rawSubConfigs != null
-        ? rawSubConfigs
-            .map((e) => SubcategoryConfig.fromJson(e as Map<String, dynamic>))
-            .toList()
-        : fallback.subcategories;
+    final rawSubConfigsField = json['subcategories'];
+    if (rawSubConfigsField != null && rawSubConfigsField is! List) {
+      throw const FormatException('Item subcategories must be a list.');
+    }
+    final rawSubConfigs = rawSubConfigsField as List<dynamic>?;
+    final parsedSubConfigs = <SubcategoryConfig>[];
+    if (rawSubConfigs != null) {
+      for (final entry in rawSubConfigs) {
+        if (entry is! Map<String, dynamic>) {
+          throw const FormatException('Each subcategory must be a JSON object.');
+        }
+        parsedSubConfigs.add(SubcategoryConfig.fromJson(entry));
+      }
+    }
+
+    final rawDue = json['dueDayOfMonth'];
+    if (rawDue != null && (rawDue is! num || !rawDue.isFinite)) {
+      throw const FormatException('dueDayOfMonth must be a number (1..31).');
+    }
+    final dueDay = rawDue?.toInt().clamp(1, 31);
+
+    final resolvedLabel = (json['label'] as String?)?.isNotEmpty == true
+        ? json['label'] as String
+        : fallback.label;
+    final resolvedIconKey = json['iconKey'] as String? ?? fallback.iconKey;
+    final rawType = json['categoryType'] as String?;
+    final resolvedType = rawType != null
+        ? CategoryType.fromId(rawType)
+        : (json['iconKey'] != null || json['label'] != null
+            ? CategoryType.inferFrom(
+                id: id,
+                label: resolvedLabel,
+                iconKey: resolvedIconKey,
+              )
+            : fallback.categoryType);
 
     return CategoryExpenseItem(
       categoryId: id,
-      label: (json['label'] as String?)?.isNotEmpty == true
-          ? json['label'] as String
-          : fallback.label,
+      label: resolvedLabel,
       subtitle: (json['subtitle'] as String?)?.isNotEmpty == true
           ? json['subtitle'] as String
           : fallback.subtitle,
-      iconKey: json['iconKey'] as String? ?? fallback.iconKey,
+      iconKey: resolvedIconKey,
       colorValue: (json['colorValue'] as num?)?.toInt() ?? fallback.colorValue,
+      categoryType: resolvedType,
+      dueDayOfMonth: dueDay,
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
       isChecked: json['isChecked'] as bool? ?? false,
       subAmounts: parsedSub,
-      subcategories: parsedSubConfigs,
+      subcategories:
+          rawSubConfigs != null ? parsedSubConfigs : fallback.subcategories,
     );
   }
 }
@@ -457,22 +591,41 @@ class MonthlyExpenseRecord {
   /// Combined monthly income: base salary + additional income.
   double get totalIncome => salary + totalAdditionalIncome;
 
-  /// Total amount entered across all categories.
+  /// Total amount entered across all categories (expenses + savings).
   double get totalAllocated =>
       items.fold(0.0, (sum, item) => sum + item.amount);
+
+  /// Total true expenses (excludes categories marked as [CategoryType.savings]).
+  double get totalExpenses => items
+      .where((item) => !item.isSavings)
+      .fold(0.0, (sum, item) => sum + item.amount);
+
+  /// Total explicitly allocated to [CategoryType.savings] categories.
+  double get totalSavings => items
+      .where((item) => item.isSavings)
+      .fold(0.0, (sum, item) => sum + item.amount);
 
   /// Total amount across checked categories.
   double get totalChecked => items
       .where((item) => item.isChecked)
       .fold(0.0, (sum, item) => sum + item.amount);
 
-  /// Remaining income after all allocated category expenses.
+  /// Remaining unallocated income after all expenses and savings.
   double get remainingBalance => totalIncome - totalAllocated;
+
+  /// Share of total income explicitly allocated to savings categories.
+  double get allocatedSavingsRate =>
+      totalIncome > 0 ? totalSavings / totalIncome : 0.0;
+
+  /// True savings rate: `(totalIncome - totalExpenses) / totalIncome`.
+  /// Includes both explicitly allocated savings and unspent income.
+  double get netSavingsRate =>
+      totalIncome > 0 ? (totalIncome - totalExpenses) / totalIncome : 0.0;
 
   /// Count of checked items in the checklist.
   int get checkedCount => items.where((item) => item.isChecked).length;
 
-  /// Ratio of allocated expenses to total income (clamped 0.0 to 1.0 for progress bar).
+  /// Ratio of allocated outflows (expenses + savings) to total income (clamped 0.0 to 1.0 for progress bar).
   double get utilizationRatio {
     if (totalIncome <= 0) return totalAllocated > 0 ? 1.0 : 0.0;
     return (totalAllocated / totalIncome).clamp(0.0, 1.0);
@@ -515,13 +668,47 @@ class MonthlyExpenseRecord {
     Map<String, dynamic> json, {
     List<CategoryConfig>? templateFallback,
   }) {
-    final rawItems = (json['items'] as List<dynamic>?) ?? [];
-    final parsedItems = rawItems
-        .map((raw) => CategoryExpenseItem.fromJson(raw as Map<String, dynamic>))
-        .toList();
+    final rawYear = json['year'];
+    final rawMonth = json['month'];
+    if (rawYear is! num || !rawYear.isFinite) {
+      throw const FormatException('Monthly record year is missing or invalid.');
+    }
+    if (rawMonth is! num || !rawMonth.isFinite) {
+      throw const FormatException(
+        'Monthly record month is missing or invalid.',
+      );
+    }
+    final year = rawYear.toInt();
+    final month = rawMonth.toInt();
+    if (year < 1900 || year > 2200) {
+      throw FormatException('Monthly record year out of range: $year.');
+    }
+    if (month < 1 || month > 12) {
+      throw FormatException('Monthly record month must be 1..12: $month.');
+    }
 
+    final rawItemsField = json['items'];
+    if (rawItemsField != null && rawItemsField is! List) {
+      throw const FormatException('Monthly record items must be a list.');
+    }
+    final rawItems = (rawItemsField as List<dynamic>?) ?? const [];
+    final parsedItems = <CategoryExpenseItem>[];
+    for (final raw in rawItems) {
+      if (raw is! Map<String, dynamic>) {
+        throw const FormatException('Each expense item must be a JSON object.');
+      }
+      parsedItems.add(CategoryExpenseItem.fromJson(raw));
+    }
+
+    final rawAdditionalField = json['additionalIncomeSources'];
+    if (rawAdditionalField != null &&
+        rawAdditionalField is! Map<String, dynamic>) {
+      throw const FormatException(
+        'additionalIncomeSources must be a JSON object.',
+      );
+    }
     final rawAdditional =
-        (json['additionalIncomeSources'] as Map<String, dynamic>?) ?? const {};
+        (rawAdditionalField as Map<String, dynamic>?) ?? const {};
     final parsedAdditional = rawAdditional.map(
       (k, v) => MapEntry(k, (v as num?)?.toDouble() ?? 0.0),
     );
@@ -535,8 +722,8 @@ class MonthlyExpenseRecord {
             .toList();
 
     return MonthlyExpenseRecord(
-      year: (json['year'] as num).toInt(),
-      month: (json['month'] as num).toInt(),
+      year: year,
+      month: month,
       salary: (json['salary'] as num?)?.toDouble() ?? 0.0,
       additionalIncomeSources: parsedAdditional,
       items: normalizedItems,

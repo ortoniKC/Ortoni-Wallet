@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="log_expense"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_expenses_short"
+        android:shortcutLongLabel="@string/shortcut_expenses_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.letcode.in"
+            android:targetClass="com.letcode.in.MainActivity">
+            <extra android:name="launch_action" android:value="expenses_pending" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="check_best_card"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_rewards_short"
+        android:shortcutLongLabel="@string/shortcut_rewards_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.letcode.in"
+            android:targetClass="com.letcode.in.MainActivity">
+            <extra android:name="launch_action" android:value="rewards" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="view_insights"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_insights_short"
+        android:shortcutLongLabel="@string/shortcut_insights_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.letcode.in"
+            android:targetClass="com.letcode.in.MainActivity">
+            <extra android:name="launch_action" android:value="insights" />
+        </intent>
+    </shortcut>
+</shortcuts>

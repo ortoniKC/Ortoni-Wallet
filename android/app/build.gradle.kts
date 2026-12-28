@@ -15,10 +15,11 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.letcode.in"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -44,9 +45,25 @@ android {
 
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
+                val allowDebug = project.hasProperty("allowDebugReleaseSigning")
+                val isReleaseTask = gradle.startParameter.taskNames.any {
+                    it.contains("release", ignoreCase = true)
+                }
+                if (isReleaseTask && !allowDebug) {
+                    throw org.gradle.api.GradleException(
+                        "Missing android/key.properties for release signing. " +
+                            "Provide upload keystore config or pass -PallowDebugReleaseSigning=true for local testing."
+                    )
+                }
                 signingConfigs.getByName("debug")
             }
         }
@@ -61,4 +78,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

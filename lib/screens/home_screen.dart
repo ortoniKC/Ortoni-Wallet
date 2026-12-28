@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/android_bridge_service.dart';
 import '../services/expense_storage_service.dart';
+import '../services/notification_service.dart';
 import '../widgets/fintech_ui.dart';
 import 'expenses_tab.dart';
+import 'insights_tab.dart';
 import 'rewards_tab.dart';
 import 'settings_page.dart';
 
@@ -12,12 +16,16 @@ class HomeScreen extends StatefulWidget {
     required this.storageService,
     required this.themeMode,
     required this.onThemeModeChanged,
+    this.notificationService,
+    this.androidBridgeService,
     this.initialDate,
   });
 
   final ExpenseStorageService storageService;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
+  final NotificationService? notificationService;
+  final AndroidBridgeService? androidBridgeService;
   final DateTime? initialDate;
 
   @override
@@ -25,19 +33,66 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final GlobalKey<ExpensesTabState> _expensesTabKey =
+      GlobalKey<ExpensesTabState>();
+  final GlobalKey<InsightsTabState> _insightsTabKey =
+      GlobalKey<InsightsTabState>();
+  StreamSubscription<String>? _launchActionSub;
   int _selectedIndex = 0;
   int _settingsVersion = 0;
 
-  void _openSettings() {
+  AndroidBridgeService get _bridge =>
+      widget.androidBridgeService ?? MethodChannelAndroidBridgeService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _initLaunchActions();
+  }
+
+  Future<void> _initLaunchActions() async {
+    final initial = await _bridge.consumeInitialLaunchAction();
+    if (mounted && initial != null && initial.isNotEmpty) {
+      await _handleLaunchAction(initial);
+    }
+    _launchActionSub = _bridge.launchActions.listen(_handleLaunchAction);
+  }
+
+  Future<void> _handleLaunchAction(String action) async {
+    if (!mounted) return;
+    switch (action) {
+      case 'expenses_pending':
+        _expensesTabKey.currentState?.setPendingOnly(true);
+        await _selectTab(0);
+      case 'expenses':
+        await _selectTab(0);
+      case 'insights':
+        await _selectTab(1);
+      case 'rewards':
+        await _selectTab(2);
+    }
+  }
+
+  @override
+  void dispose() {
+    _launchActionSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _openSettings() async {
     FocusManager.instance.primaryFocus?.unfocus();
+    await _expensesTabKey.currentState?.flushPendingSalarySave();
+    if (!mounted) return;
     HapticFeedback.lightImpact();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => SettingsPage(
           storageService: widget.storageService,
+          notificationService: widget.notificationService,
           themeMode: widget.themeMode,
           onThemeModeChanged: widget.onThemeModeChanged,
-          initialDate: widget.initialDate,
+          initialDate: _expensesTabKey.currentState?.selectedDate ??
+              widget.initialDate,
           onChanged: () {
             setState(() => _settingsVersion += 1);
           },
@@ -46,21 +101,22 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _selectTab(int index) async {
+    if (index == _selectedIndex) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    HapticFeedback.selectionClick();
+    if (index == 1) {
+      await _expensesTabKey.currentState?.flushPendingSalarySave();
+      await _insightsTabKey.currentState?.reload();
+    } else if (index == 0) {
+      await _expensesTabKey.currentState?.reloadHideSummary();
+    }
+    if (!mounted) return;
+    setState(() => _selectedIndex = index);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final activePage = _selectedIndex == 0
-        ? ExpensesTab(
-            key: const ValueKey('expenses_tab'),
-            storageService: widget.storageService,
-            initialDate: widget.initialDate,
-            settingsVersion: _settingsVersion,
-          )
-        : RewardsTab(
-            key: const ValueKey('rewards_tab'),
-            storageService: widget.storageService,
-            settingsVersion: _settingsVersion,
-          );
-
     return Scaffold(
       extendBody: true,
       appBar: AppBar(
@@ -101,30 +157,32 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: AnimatedSwitcher(
-        duration: AppTokens.medium,
-        switchInCurve: AppTokens.curve,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (child, animation) {
-          final offset = Tween<Offset>(
-            begin: const Offset(0.0, 0.02),
-            end: Offset.zero,
-          ).animate(animation);
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(position: offset, child: child),
-          );
-        },
-        child: activePage,
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          ExpensesTab(
+            key: _expensesTabKey,
+            storageService: widget.storageService,
+            notificationService: widget.notificationService,
+            androidBridgeService: widget.androidBridgeService,
+            initialDate: widget.initialDate,
+            settingsVersion: _settingsVersion,
+          ),
+          InsightsTab(
+            key: _insightsTabKey,
+            storageService: widget.storageService,
+            settingsVersion: _settingsVersion,
+          ),
+          RewardsTab(
+            key: const ValueKey('rewards_tab'),
+            storageService: widget.storageService,
+            settingsVersion: _settingsVersion,
+          ),
+        ],
       ),
       bottomNavigationBar: FloatingPillNavBar(
         selectedIndex: _selectedIndex,
-        onSelected: (index) {
-          if (index == _selectedIndex) return;
-          FocusManager.instance.primaryFocus?.unfocus();
-          HapticFeedback.selectionClick();
-          setState(() => _selectedIndex = index);
-        },
+        onSelected: _selectTab,
       ),
     );
   }

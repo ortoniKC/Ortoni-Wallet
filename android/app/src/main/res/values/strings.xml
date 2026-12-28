@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Glanceable monthly balance, pending bill count, and next due bill — respects Hide Summary privacy mode.</string>
+    <string name="shortcut_expenses_short">Log Expense</string>
+    <string name="shortcut_expenses_long">Open Pending Expenses</string>
+    <string name="shortcut_rewards_short">Best Card</string>
+    <string name="shortcut_rewards_long">Check Best Credit Card</string>
+    <string name="shortcut_insights_short">Insights</string>
+    <string name="shortcut_insights_long">View Savings Trends &amp; Goals</string>
+</resources>
