@@ -187,8 +187,8 @@ flutter analyze --no-fatal-infos
 10. **Privacy Masking Must Cover Expression Previews, Notifications & Home Widget**
     - `obscureText: _hideSummary` does **not** mask `InputDecoration.suffixText`; explicitly suppress `= ₹...` previews whenever `_hideSummary` is `true`, omit rupee amounts in `buildReminderSchedule`, and write pre-masked `₹••••` in `buildWidgetSnapshot`.
 
-11. **`flutter_local_notifications` v23.2.0 Named Parameters & Android Desugaring**
-    - v23.2.0 uses named arguments for `initialize(settings: ...)`, `cancel(id: ...)`, and `zonedSchedule(id: ..., scheduledDate: ..., notificationDetails: ..., androidScheduleMode: ..., title: ..., body: ...)`, and requires `isCoreLibraryDesugaringEnabled = true` with `com.android.tools:desugar_jdk_libs:2.1.4` in `android/app/build.gradle.kts`.
+11. **`flutter_local_notifications` v23.2.0 Named Parameters, `compileSdk = 37` & Android Desugaring**
+    - v23.2.0 uses named arguments for `initialize(settings: ...)`, `cancel(id: ...)`, and `zonedSchedule(id: ..., scheduledDate: ..., notificationDetails: ..., androidScheduleMode: ..., title: ..., body: ...)`, and requires `compileSdk = 37` (for `androidx.core:1.19.0` / plugin AAR metadata) plus `isCoreLibraryDesugaringEnabled = true` with `com.android.tools:desugar_jdk_libs:2.1.4` in `android/app/build.gradle.kts`.
     - Do not add `SCHEDULE_EXACT_ALARM` or request `POST_NOTIFICATIONS` on cold launch.
 
 12. **Android Release Signing Guard & Backtick Package Name**
