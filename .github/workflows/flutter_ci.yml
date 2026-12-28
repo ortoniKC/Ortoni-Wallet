@@ -30,3 +30,11 @@ jobs:
       - name: Build Android debug APK
         run: flutter build apk --debug
 
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ortoni-wallet-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
+
+
