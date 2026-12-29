@@ -59,6 +59,18 @@ flutter test
 flutter run
 ```
 
+## Web UI E2E Tests (Playwright + Ortoni Report)
+
+End-to-end browser UI tests live in `e2e/` and generate an interactive **Ortoni Report** (`e2e/ortoni-report/index.html`):
+
+```bash
+flutter build web --release
+cd e2e
+npm install
+npm test
+npm run report
+```
+
 ## Release Build (Google Play Store)
 
 See [PLAY_STORE_CHECKLIST.md](PLAY_STORE_CHECKLIST.md) for signing, store listing, and Play Console declarations:
