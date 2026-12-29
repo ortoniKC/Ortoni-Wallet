@@ -19,6 +19,11 @@ class AppLockGate extends StatefulWidget {
   final Duration gracePeriod;
   final DateTime Function()? clock;
 
+  /// Whether the enclosing [AppLockGate] is currently locked.
+  static bool isLockedOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_AppLockScope>()?.isLocked ??
+      false;
+
   @override
   State<AppLockGate> createState() => _AppLockGateState();
 }
@@ -28,6 +33,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _isAuthenticating = false;
   bool _authFailed = false;
   String? _authErrorMessage;
+  int _unlockEpoch = 0;
   DateTime? _backgroundedAt;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
@@ -92,6 +98,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
           _isLocked = !ok;
           _authFailed = !ok;
           _authErrorMessage = errorDetail;
+          if (ok) _unlockEpoch += 1;
         });
       }
     }
@@ -99,27 +106,43 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: AppTokens.medium,
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      child: _isLocked
-          ? _LockScreen(
-              key: const Key('app_lock_screen'),
-              isAuthenticating: _isAuthenticating,
-              authFailed: _authFailed,
-              authErrorMessage: _authErrorMessage,
-              onUnlockTap: () {
-                HapticFeedback.lightImpact();
-                _promptUnlock();
-              },
-            )
-          : KeyedSubtree(
-              key: const ValueKey('unlocked_app'),
-              child: widget.child,
-            ),
+    return _AppLockScope(
+      isLocked: _isLocked,
+      child: AnimatedSwitcher(
+        duration: AppTokens.medium,
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _isLocked
+            ? _LockScreen(
+                key: const Key('app_lock_screen'),
+                isAuthenticating: _isAuthenticating,
+                authFailed: _authFailed,
+                authErrorMessage: _authErrorMessage,
+                onUnlockTap: () {
+                  HapticFeedback.lightImpact();
+                  _promptUnlock();
+                },
+              )
+            : KeyedSubtree(
+                key: ValueKey('unlocked_app_$_unlockEpoch'),
+                child: widget.child,
+              ),
+      ),
     );
   }
+}
+
+class _AppLockScope extends InheritedWidget {
+  const _AppLockScope({
+    required this.isLocked,
+    required super.child,
+  });
+
+  final bool isLocked;
+
+  @override
+  bool updateShouldNotify(covariant _AppLockScope oldWidget) =>
+      isLocked != oldWidget.isLocked;
 }
 
 class _LockScreen extends StatelessWidget {

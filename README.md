@@ -45,7 +45,7 @@ Open via the top-right tune icon:
 - **About Ortoni Wallet:** Author details (`koushik350@gmail.com`), dynamic app version, privacy info, and Donate tab.
 
 ### 4. Android Native Features & Release Hardening
-- **Home-Screen Widget:** Glanceable editorial light/dark widget showing the current month, **Remaining Balance** (masked as `₹••••` when Hide Summary is enabled), **Pending count**, and next upcoming due bill.
+- **Home-Screen Widget:** Matte dark editorial widget (turning rose when over budget) with **Remaining Balance**, **`% used` pill + utilization bar**, **Pending/Paid count**, highlighted **Next Due pill**, **Quick-Launch pills** (`Pending`, `Best Card`, `Insights`), **Privacy Eye toggle** (unlocks via `AppLockGate` then flips Hide Summary), and an expanded **Top Savings Goal** bar when resized (`4x3+`). Masked as `₹••••` / `••% used` with goals hidden when Hide Summary is enabled.
 - **Launcher Shortcuts:** Long-press the app icon for **Log Expense** (Pending filter active), **Best Card**, or **Insights** — all routed through `AppLockGate`.
 - **Release Safety:** R8 shrinking with ProGuard keep rules and a fail-fast signing guard requiring `android/key.properties` for release builds.
 

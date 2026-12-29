@@ -121,6 +121,7 @@ class ExpensesTabState extends State<ExpensesTab> {
     _pendingSalaryRecord = null;
     if (pending != null) {
       await widget.storageService.saveMonthRecord(pending);
+      _syncWidgetInBackground();
     }
   }
 
@@ -169,14 +170,13 @@ class ExpensesTabState extends State<ExpensesTab> {
   }
 
   void _syncWidgetInBackground() {
-    final now = widget.initialDate ?? DateTime.now();
-    if (_record.year != now.year || _record.month != now.month) return;
-    final snapshot = buildWidgetSnapshot(
-      record: _record,
-      hideSummary: _hideSummary,
-      now: now,
+    unawaited(
+      syncWidgetFromStorage(
+        widget.storageService,
+        _bridge,
+        now: widget.initialDate,
+      ),
     );
-    unawaited(_bridge.syncWidget(snapshot));
   }
 
   Future<void> _saveRecord(MonthlyExpenseRecord updated) async {

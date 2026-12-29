@@ -28,6 +28,7 @@ class OrtoniWalletApp extends StatefulWidget {
     this.androidBridgeService,
     this.initialThemeMode = ThemeMode.system,
     this.initialDate,
+    this.lockClock,
   });
 
   final ExpenseStorageService storageService;
@@ -36,6 +37,7 @@ class OrtoniWalletApp extends StatefulWidget {
   final AndroidBridgeService? androidBridgeService;
   final ThemeMode initialThemeMode;
   final DateTime? initialDate;
+  final DateTime Function()? lockClock;
 
   @override
   State<OrtoniWalletApp> createState() => _OrtoniWalletAppState();
@@ -67,6 +69,7 @@ class _OrtoniWalletAppState extends State<OrtoniWalletApp> {
       themeMode: _themeMode,
       home: AppLockGate(
         authService: _authService,
+        clock: widget.lockClock,
         child: HomeScreen(
           storageService: widget.storageService,
           notificationService: widget.notificationService,
