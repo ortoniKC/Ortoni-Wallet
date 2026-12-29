@@ -23,7 +23,7 @@ flutter build appbundle --release
 Output file:
 `build/app/outputs/bundle/release/app-release.aab`
 
-Before uploading, install a minified release APK on a real Android device and verify:
+Before uploading, install a minified release APK on a real Android device (or tag `v1.0.0-beta.1` to trigger `.github/workflows/release_apk.yml`, which attaches `ortoni-wallet-<tag>.apk` directly to a GitHub Release) and verify:
 - Biometric / PIN unlock (`AppLockGate`)
 - Backup Export / Save / Share & Import (`file_picker`, `share_plus`)
 - Scheduled notification firing after toggling Reminders ON

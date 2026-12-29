@@ -37,13 +37,57 @@ class MainActivity : FlutterFragmentActivity() {
                             OrtoniWalletWidgetProvider.KEY_BALANCE,
                             call.argument<String>("balanceText") ?: "₹••••"
                         )
+                        .putBoolean(
+                            OrtoniWalletWidgetProvider.KEY_IS_OVER_BUDGET,
+                            call.argument<Boolean>("isOverBudget") ?: false
+                        )
+                        .putInt(
+                            OrtoniWalletWidgetProvider.KEY_UTIL_PERCENT,
+                            call.argument<Int>("utilizationPercent") ?: 0
+                        )
+                        .putString(
+                            OrtoniWalletWidgetProvider.KEY_USED_PILL,
+                            call.argument<String>("usedPillText") ?: "••% used"
+                        )
                         .putString(
                             OrtoniWalletWidgetProvider.KEY_PENDING,
                             call.argument<String>("pendingText") ?: "Open app"
                         )
                         .putString(
+                            OrtoniWalletWidgetProvider.KEY_PAID_SUMMARY,
+                            call.argument<String>("paidSummaryText") ?: ""
+                        )
+                        .putString(
                             OrtoniWalletWidgetProvider.KEY_NEXT_DUE,
                             call.argument<String>("nextDueText") ?: ""
+                        )
+                        .putBoolean(
+                            OrtoniWalletWidgetProvider.KEY_IS_NEXT_DUE_URGENT,
+                            call.argument<Boolean>("isNextDueUrgent") ?: false
+                        )
+                        .putBoolean(
+                            OrtoniWalletWidgetProvider.KEY_HAS_GOAL,
+                            call.argument<Boolean>("hasGoal") ?: false
+                        )
+                        .putString(
+                            OrtoniWalletWidgetProvider.KEY_GOAL_NAME,
+                            call.argument<String>("goalName") ?: ""
+                        )
+                        .putInt(
+                            OrtoniWalletWidgetProvider.KEY_GOAL_PERCENT,
+                            call.argument<Int>("goalProgressPercent") ?: 0
+                        )
+                        .putString(
+                            OrtoniWalletWidgetProvider.KEY_GOAL_AMOUNTS,
+                            call.argument<String>("goalAmountText") ?: ""
+                        )
+                        .putString(
+                            OrtoniWalletWidgetProvider.KEY_GOAL_PERCENT_TEXT,
+                            call.argument<String>("goalPercentText") ?: ""
+                        )
+                        .putBoolean(
+                            OrtoniWalletWidgetProvider.KEY_IS_HIDDEN,
+                            call.argument<Boolean>("isHidden") ?: true
                         )
                         .apply()
                     OrtoniWalletWidgetProvider.refreshAll(this)

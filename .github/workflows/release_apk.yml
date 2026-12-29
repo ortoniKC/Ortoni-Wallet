@@ -1,0 +1,86 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0-beta.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build_release_apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze & Test
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test --reporter expanded
+
+      - name: Configure Android signing (if secrets are set)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEY_PROPERTIES" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+            printf '%s\n' "$ANDROID_KEY_PROPERTIES" > android/key.properties
+            echo "ALLOW_DEBUG_SIGNING=false" >> "$GITHUB_ENV"
+          else
+            echo "ALLOW_DEBUG_SIGNING=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build R8-minified Release APK
+        run: |
+          if [ "$ALLOW_DEBUG_SIGNING" = "true" ]; then
+            ORG_GRADLE_PROJECT_allowDebugReleaseSigning=true flutter build apk --release
+          else
+            flutter build apk --release
+          fi
+
+      - name: Prepare Release APK file
+        run: |
+          TAG_NAME="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG_NAME="${{ github.event.inputs.tag }}"
+          fi
+          cp build/app/outputs/flutter-apk/app-release.apk "ortoni-wallet-${TAG_NAME}.apk"
+          echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
+          echo "APK_FILE=ortoni-wallet-${TAG_NAME}.apk" >> "$GITHUB_ENV"
+          IS_PRE=$(echo "$TAG_NAME" | grep -qiE 'alpha|beta|rc|pre' && echo "true" || echo "false")
+          echo "IS_PRERELEASE=${IS_PRE}" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_FILE" --clobber
+          else
+            NOTES="Offline-first Android APK for Ortoni Wallet ($RELEASE_TAG)."
+            if [ "$ALLOW_DEBUG_SIGNING" = "true" ]; then
+              NOTES="$NOTES"$'\n\n'"Note: This pre-release APK uses debug signing for sideloading/testing. Uninstall it before installing a Play Store or upload-keystore signed build."
+            fi
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              gh release create "$RELEASE_TAG" "$APK_FILE" --title "Ortoni Wallet $RELEASE_TAG" --notes "$NOTES" --prerelease
+            else
+              gh release create "$RELEASE_TAG" "$APK_FILE" --title "Ortoni Wallet $RELEASE_TAG" --notes "$NOTES"
+            fi
+          fi

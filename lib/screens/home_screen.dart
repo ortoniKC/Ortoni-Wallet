@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../services/android_bridge_service.dart';
 import '../services/expense_storage_service.dart';
 import '../services/notification_service.dart';
+import '../widgets/app_lock_gate.dart';
 import '../widgets/fintech_ui.dart';
 import 'expenses_tab.dart';
 import 'insights_tab.dart';
@@ -53,14 +54,46 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _initLaunchActions() async {
     final initial = await _bridge.consumeInitialLaunchAction();
     if (mounted && initial != null && initial.isNotEmpty) {
-      await _handleLaunchAction(initial);
+      await _handleLaunchAction(initial, fromStream: false);
     }
-    _launchActionSub = _bridge.launchActions.listen(_handleLaunchAction);
+    _launchActionSub = _bridge.launchActions.listen(
+      (action) => _handleLaunchAction(action, fromStream: true),
+    );
   }
 
-  Future<void> _handleLaunchAction(String action) async {
+  Future<void> _handleLaunchAction(
+    String action, {
+    required bool fromStream,
+  }) async {
     if (!mounted) return;
+    if (fromStream) {
+      // Wait a frame so AppLockGate.didChangeAppLifecycleState(resumed) can
+      // re-lock before any sensitive action executes.
+      final frameCompleter = Completer<void>();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!frameCompleter.isCompleted) frameCompleter.complete();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+      await frameCompleter.future;
+      if (!mounted || AppLockGate.isLockedOf(context)) return;
+      await _bridge.consumeInitialLaunchAction();
+      if (!mounted || AppLockGate.isLockedOf(context)) return;
+    }
+
     switch (action) {
+      case 'toggle_privacy':
+        final current = await widget.storageService.loadHideSummary();
+        await widget.storageService.saveHideSummary(!current);
+        if (!mounted) return;
+        await _expensesTabKey.currentState?.reloadHideSummary();
+        await _insightsTabKey.currentState?.reload();
+        unawaited(
+          syncWidgetFromStorage(
+            widget.storageService,
+            _bridge,
+            now: widget.initialDate,
+          ),
+        );
       case 'expenses_pending':
         _expensesTabKey.currentState?.setPendingOnly(true);
         await _selectTab(0);
@@ -89,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => SettingsPage(
           storageService: widget.storageService,
           notificationService: widget.notificationService,
+          androidBridgeService: widget.androidBridgeService,
           themeMode: widget.themeMode,
           onThemeModeChanged: widget.onThemeModeChanged,
           initialDate: _expensesTabKey.currentState?.selectedDate ??
@@ -171,6 +205,8 @@ class _HomeScreenState extends State<HomeScreen> {
           InsightsTab(
             key: _insightsTabKey,
             storageService: widget.storageService,
+            androidBridgeService: widget.androidBridgeService,
+            referenceDate: widget.initialDate,
             settingsVersion: _settingsVersion,
           ),
           RewardsTab(

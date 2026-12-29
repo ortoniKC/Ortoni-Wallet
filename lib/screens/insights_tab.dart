@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense_models.dart';
 import '../models/goal_models.dart';
+import '../services/android_bridge_service.dart';
 import '../services/expense_storage_service.dart';
 import '../services/insights_service.dart';
 import '../utils/amount_expression.dart';
@@ -14,12 +16,16 @@ class InsightsTab extends StatefulWidget {
   const InsightsTab({
     super.key,
     required this.storageService,
+    this.androidBridgeService,
+    this.referenceDate,
     this.insightsService = const InsightsService(),
     this.goalCalculator = const GoalProgressCalculator(),
     this.settingsVersion = 0,
   });
 
   final ExpenseStorageService storageService;
+  final AndroidBridgeService? androidBridgeService;
+  final DateTime? referenceDate;
   final InsightsService insightsService;
   final GoalProgressCalculator goalCalculator;
   final int settingsVersion;
@@ -45,6 +51,19 @@ class InsightsTabState extends State<InsightsTab> {
   );
 
   static final DateFormat _etaFormat = DateFormat('MMM yyyy');
+
+  AndroidBridgeService get _bridge =>
+      widget.androidBridgeService ?? MethodChannelAndroidBridgeService.instance;
+
+  void _syncWidgetInBackground() {
+    unawaited(
+      syncWidgetFromStorage(
+        widget.storageService,
+        _bridge,
+        now: widget.referenceDate,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -82,11 +101,13 @@ class InsightsTabState extends State<InsightsTab> {
     final next = !_hideSummary;
     setState(() => _hideSummary = next);
     await widget.storageService.saveHideSummary(next);
+    _syncWidgetInBackground();
   }
 
   Future<void> _saveGoals(List<SavingsGoal> next) async {
     setState(() => _goals = next);
     await widget.storageService.saveSavingsGoals(next);
+    _syncWidgetInBackground();
   }
 
   void _openCategoryHistory(CategoryHistorySeries series) {

@@ -22,7 +22,7 @@ Always run tests after edits:
 flutter test --reporter expanded
 flutter analyze --no-fatal-infos
 ```
-> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs both checks plus `flutter build apk --debug` via `.github/workflows/flutter_ci.yml`.
+> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs both checks plus `flutter build apk --debug` via `.github/workflows/flutter_ci.yml`, and `.github/workflows/release_apk.yml` builds & attaches an R8-minified release `.apk` on `v*` tags.
 
 ---
 
@@ -141,8 +141,10 @@ flutter analyze --no-fatal-infos
 
 10. **Android Home-Screen Widget, Launcher Shortcuts & Release Hardening**
     - Uses a lightweight native `MethodChannel('com.letcode.in/android_bridge')` (`AndroidBridgeService` + `MainActivity.kt` + `OrtoniWalletWidgetProvider.kt`) with zero third-party widget/shortcut plugins.
-    - Home-screen widget (`ortoni_wallet_widget.xml`, light/dark via `values/` & `values-night/`) displays current month, **Remaining Balance**, **Pending count**, and nearest upcoming unpaid due bill. When `hideSummary` is `true`, Dart writes pre-masked `₹••••` directly so raw amounts never enter Android widget storage.
-    - Static launcher shortcuts (`res/xml/shortcuts.xml`: **Log Expense** → `expenses_pending`, **Best Card** → `rewards`, **Insights** → `insights`) route via `HomeScreen` inside `AppLockGate`.
+    - Enhanced matte dark editorial home-screen widget (`ortoni_wallet_widget.xml`, Obsidian `#14181F` + Mint Teal `#5EEAD4` / Amber Gold `#F5B942`, switching automatically to Rose `#881337` when over budget) displays current month, **`% used` pill + budget utilization bar**, **Remaining Balance**, **Pending / Paid summary**, highlighted **Next Due pill** (rose if due today/overdue), and bottom **Quick-Launch pills** (**Pending**, **Best Card**, **Insights**).
+    - Responsive sizing via `onAppWidgetOptionsChanged`: compact `3x2` by default; resizing taller (`>= 170dp`, `4x3+`) reveals the top active **Savings Goal** progress card (prioritizing uncompleted Emergency Fund) when goals exist and Privacy Mode is off.
+    - **Privacy Mode enforcement:** When `hideSummary` is `true`, Dart writes pre-masked `₹••••`, `••% used`, `utilizationPercent = 0`, and `hasGoal = false` directly so raw balances/utilization/goals never enter Android widget storage. Tapping the widget's **Eye button** sends `toggle_privacy` through `AppLockGate` (unlocks via biometrics/PIN first, then toggles `Hide Summary` and refreshes the widget).
+    - Static launcher shortcuts (`res/xml/shortcuts.xml`: **Log Expense** → `expenses_pending`, **Best Card** → `rewards`, **Insights** → `insights`) and widget actions route via `HomeScreen` inside `AppLockGate`.
     - Release builds enable R8 shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`, `android/app/proguard-rules.pro`) and fail fast if `android/key.properties` is missing (unless `-PallowDebugReleaseSigning=true` is passed).
 
 ---

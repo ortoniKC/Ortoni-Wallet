@@ -9,6 +9,7 @@ import '../models/credit_card_models.dart';
 import '../models/expense_models.dart';
 import '../models/reminder_models.dart';
 import '../services/ai_card_prompt_service.dart';
+import '../services/android_bridge_service.dart';
 import '../services/expense_storage_service.dart';
 import '../services/notification_service.dart';
 import '../utils/backup_file_helper.dart';
@@ -29,11 +30,13 @@ class SettingsPage extends StatefulWidget {
     required this.onThemeModeChanged,
     required this.onChanged,
     this.notificationService,
+    this.androidBridgeService,
     this.initialDate,
   });
 
   final ExpenseStorageService storageService;
   final NotificationService? notificationService;
+  final AndroidBridgeService? androidBridgeService;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final VoidCallback onChanged;
@@ -54,11 +57,24 @@ class _SettingsPageState extends State<SettingsPage> {
   NotificationService get _notificationService =>
       widget.notificationService ?? LocalNotificationService.instance;
 
+  AndroidBridgeService get _bridge =>
+      widget.androidBridgeService ?? MethodChannelAndroidBridgeService.instance;
+
   void _syncRemindersInBackground() {
     unawaited(
       _notificationService.syncReminders(
         widget.storageService,
         referenceDate: widget.initialDate,
+      ),
+    );
+  }
+
+  void _syncWidgetInBackground() {
+    unawaited(
+      syncWidgetFromStorage(
+        widget.storageService,
+        _bridge,
+        now: widget.initialDate,
       ),
     );
   }
@@ -125,6 +141,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     widget.onChanged();
     _syncRemindersInBackground();
+    _syncWidgetInBackground();
     final currentMonthSaved = await widget.storageService.hasSavedMonth(
       refDate.year,
       refDate.month,
@@ -302,6 +319,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _themeMode = persistedTheme);
     await _loadAll();
     _syncRemindersInBackground();
+    _syncWidgetInBackground();
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
