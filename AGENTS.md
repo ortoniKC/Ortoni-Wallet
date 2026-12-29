@@ -22,7 +22,7 @@ Always run tests after edits:
 flutter test --reporter expanded
 flutter analyze --no-fatal-infos
 ```
-> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs both checks plus `flutter build apk --debug` via `.github/workflows/flutter_ci.yml`.
+> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs both checks plus `flutter build apk --debug` via `.github/workflows/flutter_ci.yml`, and `.github/workflows/release_apk.yml` builds & attaches an R8-minified release `.apk` on `v*` tags.
 
 ---
 
