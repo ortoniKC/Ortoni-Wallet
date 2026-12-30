@@ -37,4 +37,41 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 14
 
+  web_e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install Flutter dependencies & build web release
+        run: |
+          flutter pub get
+          flutter build web --release
+
+      - name: Install Playwright E2E dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Run Playwright UI tests (Ortoni Report)
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Upload Ortoni Report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ortoni-playwright-report
+          path: e2e/ortoni-report/
+          retention-days: 14

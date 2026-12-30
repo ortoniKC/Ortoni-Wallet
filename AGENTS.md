@@ -21,8 +21,9 @@ Always run tests after edits:
 ```sh
 flutter test --reporter expanded
 flutter analyze --no-fatal-infos
+flutter build web --release && (cd e2e && npm test)
 ```
-> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs both checks plus `flutter build apk --debug` via `.github/workflows/flutter_ci.yml`, and `.github/workflows/release_apk.yml` builds & attaches an R8-minified release `.apk` on `v*` tags.
+> Note: `flutter analyze` on newer Flutter SDKs may emit `info`-level `deprecated_member_use` notices for `package:flutter/material.dart`; treat errors, warnings, and project lints as blockers. CI runs Flutter checks + `flutter build apk --debug` AND the Playwright Web E2E suite (uploading `e2e/ortoni-report/`) via `.github/workflows/flutter_ci.yml`, while `.github/workflows/release_apk.yml` builds & attaches an R8-minified release `.apk` on `v*` tags.
 
 ---
 
@@ -199,3 +200,8 @@ flutter analyze --no-fatal-infos
 
 13. **Undo `SnackBar` Auto-Dismiss (`persist: false`)**
     - On Flutter 3.35+, `SnackBar`s with an `action:` default to `persist: true` and never auto-dismiss. Always pass `persist: false` and an explicit `duration: const Duration(seconds: 4)` on Undo snackbars (`InsightsTab._deleteGoalWithUndo`, `SettingsPage`).
+
+14. **Playwright Web UI Tests + `ortoni-report` (`e2e/`)**
+    - `e2e/` houses the Playwright E2E suite (`tests/smoke.spec.ts`, `tests/expenses.spec.ts`, `tests/insights_goals.spec.ts`, `tests/rewards_settings.spec.ts`) using `channel: 'chrome'` against `build/web` and generating `e2e/ortoni-report/index.html` (`ortoni-report`).
+    - **npm `sqlite3` script approval:** `ortoni-report` relies on `sqlite3` native bindings; `e2e/package.json` includes `allowScripts: { "sqlite3@5.1.7": true }` so `npm ci` / `npm install` builds `sqlite3` cleanly.
+    - **Flutter Web CanvasKit Semantics:** On startup, click `flt-semantics-placeholder` to expose semantic DOM nodes (`launchOrtoniWallet` in `e2e/tests/helpers/flutter_web.ts`). Match combined containers via `.getByText(regex).or(page.getByLabel(regex))` with `\s+` for multiline labels (`Total Expenses\s+₹15,000`), use `en_IN` formatting (`₹1,00,000`), and scope modal sheet inputs to `page.getByRole('region', { name: 'Dialog' })`.
